@@ -69,6 +69,9 @@ spec:
           { set +x; } 2>/dev/null
           set -e
           {{ .Files.Get "files/utils.sh" | indent 10 }}
+          {{- if .Values.restore.enabled }}
+          echo "Restore mode is enabled; skipping post-install initialization. Reconcile restored credentials after validation."
+          {{- else }}
           wait_for_start ${HOST} ${PORT} ${PROTOCOL} || exit 1
           {{- if eq (include "stardog.replicaClusterEnabled" .) "true" }}
           # Replica cluster: users, roles and passwords come from the primary and every client write
@@ -78,6 +81,7 @@ spec:
           change_pw ${HOST} ${PORT} ${PROTOCOL} || exit 1
           {{- if .Values.backup.enabled }}
           backup_credentials "${PROTOCOL}://${HOST}:${PORT}" "${BACKUP_USERNAME}" "${BACKUP_PASSWORD}" || exit 1
+          {{- end }}
           {{- end }}
           {{- end }}
       {{- if or .Values.image.pullSecrets (and .Values.image.username .Values.image.password) }}
