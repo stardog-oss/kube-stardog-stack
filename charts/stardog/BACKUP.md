@@ -81,7 +81,7 @@ Review it and keep it with the environment's normal values file. The generated
 fragment uses the umbrella chart's `stardog:` key, so install with both files:
 
 ```bash
-helm upgrade --install RELEASE ./charts/kube-stardog-stack \
+helm upgrade --install RELEASE . \
   --namespace NAMESPACE \
   --values environment-values.yaml \
   --values restore-values.yaml

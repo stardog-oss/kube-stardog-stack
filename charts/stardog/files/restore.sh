@@ -31,7 +31,7 @@ relative_backup_path="${relative_backup_path//\{podName\}/${POD_NAME}}"
 restore_args=(--backupId "${RESTORE_BACKUP_ID}")
 
 case "${RESTORE_SOURCE_TYPE}" in
-  persistentVolume)
+  persistentVolume|azure)
     : "${RESTORE_SOURCE_ROOT:?RESTORE_SOURCE_ROOT is required for a persistentVolume restore}"
     backup_path="${RESTORE_SOURCE_ROOT}/${relative_backup_path}"
     display_path="${backup_path}"
@@ -83,6 +83,9 @@ timeout "${RESTORE_TIMEOUT_SECONDS}" \
   "${STARDOG_ADMIN}" server restore \
   "${restore_args[@]}" -- "${backup_path}" \
   2>&1 | tee "${attempt_log}"
+# Restored homes carry the source server identity. Each replica must generate
+# its own identity on startup, before recording successful completion.
+rm -f "${STARDOG_HOME}/stardog.node-id"
 rm -f "${attempt_log}"
 
 mkdir -p "${marker_dir}"

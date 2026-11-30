@@ -449,6 +449,7 @@ pack.replicaCluster.promote.quiesce.timeout={{ $rc.promoteQuiesceTimeout }}
   {{- if and (eq (trim (default "" (index $s3 "bucketName"))) "") (eq $s3Secret "") }}{{- fail "restore.source.s3.bucketName is required unless credentialsSecret provides bucketName." -}}{{- end -}}
   {{- if and (eq (trim (default "" (index $s3 "region"))) "") (eq $s3Secret "") }}{{- fail "restore.source.s3.region is required unless credentialsSecret provides region." -}}{{- end -}}
   {{- if and (eq $s3Secret "") (or (eq $s3AccessKey "") (eq $s3SecretKey "")) }}{{- fail "restore.source.s3 requires credentialsSecret or both accessKey and secretKey." -}}{{- end -}}
+  {{- if and (ne $s3Secret "") (or (ne $s3AccessKey "") (ne $s3SecretKey "")) }}{{- fail "restore.source.s3 credentialsSecret cannot be combined with accessKey or secretKey." -}}{{- end -}}
   {{- if eq $nodeID "" }}{{- fail "restore.source.nodeId is required for an S3 restore; obtain it with server restore --list." -}}{{- end -}}
   {{- if not (regexMatch `^[0-9a-fA-F-]{36}$` $nodeID) }}{{- fail "restore.source.nodeId must be a UUID." -}}{{- end -}}
 {{- else -}}
@@ -457,6 +458,7 @@ pack.replicaCluster.promote.quiesce.timeout={{ $rc.promoteQuiesceTimeout }}
   {{- if eq (trim (default "" (index $azure "containerName"))) "" }}{{- fail "restore.source.azure.containerName is required for an Azure restore." -}}{{- end -}}
   {{- $azureSecret := trim (default "" (index $azure "credentialsSecret")) -}}
   {{- $azureKey := trim (default "" (index $azure "accountKey")) -}}
+  {{- if and (ne $azureSecret "") (ne $azureKey "") }}{{- fail "restore.source.azure credentialsSecret cannot be combined with accountKey." -}}{{- end -}}
   {{- if and (eq $azureSecret "") (eq $azureKey "") }}{{- fail "restore.source.azure requires credentialsSecret or accountKey." -}}{{- end -}}
 {{- end -}}
 {{- if not $confirmed }}{{- fail "restore.safety.confirmEmptyVolumes must be true when restore.enabled=true." -}}{{- end -}}
