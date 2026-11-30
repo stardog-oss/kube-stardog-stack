@@ -302,3 +302,64 @@ tests:
             name: restore-source
             mountPath: /mnt/stardog-restore
             readOnly: true
+
+  - it: rejects an S3 Secret combined with inline accessKey
+    set:
+      image.tag: 12.2.1
+      restore:
+        enabled: true
+        id: credential-test
+        source:
+          type: s3
+          path: backups
+          backupId: "7"
+          nodeId: 881a39ca-cb9e-49eb-ba30-f99efac9ccf7
+          s3:
+            credentialsSecret: existing-storage
+            accessKey: inline-value
+        safety:
+          confirmEmptyVolumes: true
+    asserts:
+      - failedTemplate:
+          errorMessage: "restore.source.s3 credentialsSecret cannot be combined with accessKey or secretKey."
+
+  - it: rejects an S3 Secret combined with inline secretKey
+    set:
+      image.tag: 12.2.1
+      restore:
+        enabled: true
+        id: credential-test
+        source:
+          type: s3
+          path: backups
+          backupId: "7"
+          nodeId: 881a39ca-cb9e-49eb-ba30-f99efac9ccf7
+          s3:
+            credentialsSecret: existing-storage
+            secretKey: inline-value
+        safety:
+          confirmEmptyVolumes: true
+    asserts:
+      - failedTemplate:
+          errorMessage: "restore.source.s3 credentialsSecret cannot be combined with accessKey or secretKey."
+
+  - it: rejects an Azure Secret combined with an inline account key
+    set:
+      image.tag: 12.2.1
+      restore:
+        enabled: true
+        id: credential-test
+        source:
+          type: azure
+          path: backups
+          backupId: "7"
+          azure:
+            accountName: restoreaccount
+            containerName: backups
+            credentialsSecret: existing-storage
+            accountKey: inline-value
+        safety:
+          confirmEmptyVolumes: true
+    asserts:
+      - failedTemplate:
+          errorMessage: "restore.source.azure credentialsSecret cannot be combined with accountKey."

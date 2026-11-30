@@ -194,7 +194,7 @@ backup because that could select a different recovery point than intended.
 Install or upgrade with the reviewed environment and restore values files:
 
 ```bash
-helm upgrade --install RELEASE ./charts/kube-stardog-stack \
+helm upgrade --install RELEASE . \
   --namespace NAMESPACE \
   --values environment-values.yaml \
   --values restore-values.yaml

@@ -197,21 +197,35 @@ spec:
                   fi
                   {{- if $s3.enabled }}
                   S3_PREFIX="${AWS_BUCKET_DIR%/}"
-                  S3_ENDPOINT="https://${AWS_BUCKET}.s3.${AWS_REGION}.amazonaws.com"
-                  if ! S3_LIST_XML="$(curl --fail --silent --show-error \
-                    --aws-sigv4 "aws:amz:${AWS_REGION}:s3" \
-                    --user "${AWS_ACCESS_KEY_ID}:${AWS_SECRET_ACCESS_KEY}" \
-                    --get --data-urlencode 'list-type=2' \
-                    --data-urlencode "prefix=${S3_PREFIX}/" \
-                    "${S3_ENDPOINT}/")"; then
-                    echo "Backup succeeded, but S3 could not be listed to generate restore metadata" >&2
-                    exit 1
-                  fi
-                  RESTORE_NODE_ID="$(printf '%s' "$S3_LIST_XML" \
-                    | sed 's#</Contents>#</Contents>\n#g' \
-                    | grep "<Key>${S3_PREFIX}/.*/meta/${BACKUP_ID}</Key>" \
-                    | tail -1 \
-                    | sed -n "s#.*<Key>${S3_PREFIX}/\\([^/]*\\)/meta/${BACKUP_ID}</Key>.*#\\1#p")"
+                  # Path-style HTTPS also supports bucket names containing dots.
+                  S3_ENDPOINT="https://s3.${AWS_REGION}.amazonaws.com/${AWS_BUCKET}"
+                  RESTORE_NODE_ID=""
+                  S3_CONTINUATION_TOKEN=""
+                  while :; do
+                    S3_PAGE_ARGS=()
+                    if [ -n "$S3_CONTINUATION_TOKEN" ]; then
+                      S3_PAGE_ARGS+=(--data-urlencode "continuation-token=${S3_CONTINUATION_TOKEN}")
+                    fi
+                    if ! S3_LIST_XML="$(curl --fail --silent --show-error \
+                      --aws-sigv4 "aws:amz:${AWS_REGION}:s3" \
+                      --user "${AWS_ACCESS_KEY_ID}:${AWS_SECRET_ACCESS_KEY}" \
+                      --get --data-urlencode 'list-type=2' \
+                      --data-urlencode "prefix=${S3_PREFIX}/" \
+                      "${S3_PAGE_ARGS[@]}" "${S3_ENDPOINT}/")"; then
+                      echo "Backup succeeded, but S3 could not be listed to generate restore metadata" >&2
+                      exit 1
+                    fi
+                    RESTORE_NODE_ID="$(printf '%s' "$S3_LIST_XML" \
+                      | sed 's#</Contents>#</Contents>\n#g' \
+                      | grep "<Key>${S3_PREFIX}/.*/meta/${BACKUP_ID}</Key>" \
+                      | tail -1 \
+                      | sed -n "s#.*<Key>${S3_PREFIX}/\\([^/]*\\)/meta/${BACKUP_ID}</Key>.*#\\1#p")"
+                    [ -z "$RESTORE_NODE_ID" ] || break
+                    S3_CONTINUATION_TOKEN="$(printf '%s' "$S3_LIST_XML" \
+                      | sed -n 's#.*<NextContinuationToken>\([^<]*\)</NextContinuationToken>.*#\1#p' \
+                      | sed 's/\&lt;/</g; s/\&gt;/>/g; s/\&quot;/"/g; s/\&apos;/'"'"'/g; s/\&amp;/\&/g')"
+                    [ -n "$S3_CONTINUATION_TOKEN" ] || break
+                  done
                   if [ -z "$RESTORE_NODE_ID" ]; then
                     echo "Backup succeeded, but its Stardog node ID could not be discovered in S3" >&2
                     exit 1
