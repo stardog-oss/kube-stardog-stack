@@ -85,14 +85,6 @@
 
 ** Please be patient while the chart is being deployed **
 
-{{- $backup := default (dict) (index $stardogVals "backup") }}
-{{- $backupVolume := default (dict) (index (default (dict) (index $backup "location")) "persistentVolume") }}
-{{- if and $stardogEnabled (index $backup "enabled") (index $backupVolume "enabled") (or (index $backupVolume "customPersitentVolume") (index $backupVolume "customPersitentVolumeClaim")) }}
-
-WARNING: customPersitentVolume and customPersitentVolumeClaim are deprecated. Use customPersistentVolume and customPersistentVolumeClaim; correctly spelled values take precedence. The misspelled keys will be removed in a future chart release.
-{{- end }}
-
-
 {{- if (default false (index (default (dict) (index $global "cachetarget")) "enabled")) }}
 
 {{ include "cachetarget.deprecationNotice" . }}
