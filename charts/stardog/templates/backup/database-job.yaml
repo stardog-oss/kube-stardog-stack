@@ -2,8 +2,18 @@
 {{- $cfg := .Values.databaseBackup }}
 {{- if .Values.cluster.enabled }}
 {{- $replication := regexFindAll `(?m)^[ \t]*pack\.backups\.replicated\.scheme[^\r\n]*` .Values.stardogProperties -1 }}
-{{- if or (ne (len $replication) 1) (not (regexMatch `^[ \t]*pack\.backups\.replicated\.scheme[ \t]*=[ \t]*none[ \t]*$` (first $replication | default ""))) }}
-{{- fail "Azure database backups on a cluster require exactly one explicit pack.backups.replicated.scheme=none in stardogProperties to prevent nodes writing the same blobs." }}
+{{- if gt (len $replication) 1 }}
+{{- fail "Azure database backups require an unambiguous pack.backups.replicated.scheme assignment in stardogProperties." }}
+{{- end }}
+{{- if eq (len $replication) 1 }}
+{{- $assignment := first $replication }}
+{{- if not (regexMatch `^[ \t]*pack\.backups\.replicated\.scheme[ \t]*=[ \t]*[A-Za-z][A-Za-z0-9+.-]*[ \t]*$` $assignment) }}
+{{- fail "Azure database backups require an unambiguous pack.backups.replicated.scheme assignment in stardogProperties." }}
+{{- end }}
+{{- $scheme := regexReplaceAll `^[^=]*=[ \t]*` $assignment "" | trim | lower }}
+{{- if has $scheme (list "http" "https") }}
+{{- fail "Azure database backups must execute on one node: pack.backups.replicated.scheme must not be http or https. Keep the default file scheme to preserve file-based server backup replication." }}
+{{- end }}
 {{- end }}
 {{- end }}
 {{- $tlsRequired := eq (include "stardog.sparqlTlsRequired" .) "true" }}

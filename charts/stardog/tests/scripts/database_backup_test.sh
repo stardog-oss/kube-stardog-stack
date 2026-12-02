@@ -104,6 +104,15 @@ sys.exit(17 if args[-1] == os.environ.get('FAIL_DATABASE') else 0)
         after = subprocess.check_output(args + extra + ['-s', 'templates/' + template], text=True)
         assert before == after, 'database backups changed CSI behaviour: ' + template
 
+    # Azure database backups must not require disabling file-based server backups.
+    for props in ('', 'pack.backups.replicated.scheme=file'):
+        clustered = args + ['--set', 'cluster.enabled=true', '--set', 'cluster.zookeeperService=zk:2181',
+                            '--set-string', 'stardogProperties=' + props]
+        for template in ('configmap.yaml', 'statefulset.yaml', 'backup/job.yaml'):
+            before = subprocess.check_output(clustered + ['-s', 'templates/' + template], text=True)
+            after = subprocess.check_output(clustered + extra + ['-s', 'templates/' + template], text=True)
+            assert before == after, 'database backups changed clustered server backups: ' + template
+
     # Long release names must stay distinct and fit Kubernetes' CronJob name limit.
     names = []
     for release in ('shared-very-long-release-prefix-one', 'shared-very-long-release-prefix-two'):

@@ -174,7 +174,7 @@ stardog:
   # Create the Stardog user and both Secrets first; see charts/stardog/BACKUP.md section 4.
   # databaseBackup:
   #   enabled: true
-  #   # For HA, also set pack.backups.replicated.scheme=none in stardogProperties.
+  #   # HA uses one node for Azure backups with the default file replication scheme.
   #   # Optional HTTPS endpoint if the certificate does not cover the internal Service DNS:
   #   # serverUrl: https://sparql.example.com:443
   #   credentialsSecret: database-backup-user # username and password keys

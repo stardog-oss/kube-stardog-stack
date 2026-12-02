@@ -266,14 +266,13 @@ The URL is injected through a Secret reference and is never embedded in the Cron
 
 ### Clusters and restore
 
-For an HA cluster, Azure database backups require [Stardog backup replication](https://docs.stardog.com/high-availability-cluster/operating-the-cluster/#backing-up-the-cluster) to be disabled explicitly. Otherwise all server nodes receive the same URL and attempt to create the same blobs. With `cluster.enabled: true`, chart rendering fails unless `stardogProperties` contains exactly one unambiguous assignment:
+A database backup needs only one node to produce the backup. Each schedule runs one client Job against the Stardog Service; the receiving server node writes the Azure backup. File-based server backups can still replicate across cluster nodes independently.
 
-```yaml
-stardogProperties: |
-  pack.backups.replicated.scheme=none
-```
+In the tested Stardog 12.2.0 implementation, `pack.backups.replicated.scheme` defaults to `file`. Stardog replicates a database backup only when its destination URI scheme matches this setting. HTTPS Azure URLs therefore remain on the receiving node with the default configuration. No `stardogProperties` override is needed, and this chart does not change server-backup replication.
 
-Merge this line with your other properties and ensure it is applied to the running server nodes. It affects backup replication for both database and server backups, so the chart requires an explicit choice instead of changing it automatically. In a replica cluster, use a user and permissions provisioned on the primary; the new job does not attempt to create them.
+The chart rejects explicit `http` or `https` replication schemes for clustered Azure database backups, as they would send the same destination to multiple nodes. It also rejects ambiguous duplicate assignments. An explicit `file` setting preserves file-based server-backup replication; an explicit `none` remains accepted if the operator intentionally disables all backup replication, but is not required by database backups.
+
+The [cluster backup documentation](https://docs.stardog.com/high-availability-cluster/operating-the-cluster/#backing-up-the-cluster) describes replication more broadly. The scheme-specific behavior above was verified against the deployed 12.2.0 server's configuration and replication implementation; older versions have not been validated. In a replica cluster, use a user and permissions provisioned on the primary; the new Job does not attempt to create them.
 
 ### Required TLS
 
