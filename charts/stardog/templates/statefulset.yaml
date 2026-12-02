@@ -450,9 +450,16 @@ spec:
       {{- end }}
       {{- if .Values.backup.enabled }}
       {{- if .Values.backup.location.persistentVolume.enabled }}
+      {{- $legacyPV := .Values.backup.location.persistentVolume.customPersitentVolume }}
+      {{- $currentPV := .Values.backup.location.persistentVolume.customPersistentVolume }}
+      {{- $legacyPVC := .Values.backup.location.persistentVolume.customPersitentVolumeClaim }}
+      {{- $currentPVC := .Values.backup.location.persistentVolume.customPersistentVolumeClaim }}
+      {{- if or $legacyPV $legacyPVC }}
+      # WARNING: customPersitentVolume and customPersitentVolumeClaim are deprecated. Use customPersistentVolume and customPersistentVolumeClaim; correctly spelled values take precedence. The misspelled keys will be removed in a future chart release.
+      {{- end }}
       - name: {{ include "stardog.fullname" . }}-backup
         persistentVolumeClaim:
-          claimName: {{ .Values.backup.location.persistentVolume.customPersitentVolumeClaim }}
+          claimName: {{ coalesce $currentPVC $legacyPVC }}
       {{- else if .Values.backup.location.azure.enabled }}
       - name: {{ include "sdcommon.fullname" . }}-backup
         persistentVolumeClaim:
