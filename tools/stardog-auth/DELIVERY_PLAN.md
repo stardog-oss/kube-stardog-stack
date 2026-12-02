@@ -24,7 +24,7 @@ build inputs modular so smaller variants can be produced later if justified.
    safe diagnostics, contract tests and reusable build inputs. Keep cloud SDKs out
    of the runner. The Dockerfile in `tools/stardog-auth/` is an interim full-Stardog-base
    packaging check. `images/stardog-cli/` now supplies the client-only ZIP build,
-   archive export and manual CI validation; release publication remains gated.
+   archive export and automatic PR CI validation; release publication remains gated.
 2. **Provider stories.** SAT-595 adds Entra service-principal secret/certificate
    flows; SAT-659 adds Azure managed identity and AKS Workload Identity. They share
    the provider contract but remain distinct explicit flows. Each story supplies

@@ -1,0 +1,8 @@
+{
+  "cli_url": "https://downloads.stardog.com/stardog/stardog-cli-latest.zip",
+  "cli_sha256": "5cb1c73ece75ec3579b44a9f7dc26906a4fc8a834277e729852f9ad4e378ee27",
+  "cli_version": "12.2.3",
+  "image_version": "0.1.0-dev",
+  "python_image": "python:3.11-slim-bookworm@sha256:ef56ae98435cc40d8a27020b0b32a9941515acd5840f0fba34858bb34dd362d1",
+  "java_image": "eclipse-temurin:21-jre-jammy@sha256:a1f290685211bdddc1bae17d9de360807e6e2c21db84111d9420416786905e9c"
+}

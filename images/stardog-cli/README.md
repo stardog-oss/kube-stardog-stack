@@ -87,12 +87,19 @@ Helm will reference their registry and optionally an image digest. Do not use
 
 ## CI and publication boundary
 
-`cli-auth.yml` runs framework and archive-input unit tests. The manual
-`cli-client-image.yml` workflow downloads the official ZIP over HTTPS, verifies it,
-builds and smoke-tests an amd64 image, and uploads a short-lived **validation**
-Actions artifact. It has read-only repository permissions, does not push images,
-and does not publish GitHub Releases. It must be merged before it can be dispatched
-through the normal repository workflow interface.
+`cli-auth.yml` runs framework and archive-input unit tests. The
+`cli-client-image.yml` workflow also runs automatically for PR changes to this
+image, framework or workflow, and for corresponding pushes to main. It reads
+[build-inputs.json](build-inputs.json) for the reviewed CLI version, ZIP checksum,
+image version and base digests, builds and smoke-tests an amd64 image, then uploads
+the versioned archive, checksum and build metadata as a short-lived **validation**
+Actions artifact. A changed latest ZIP fails its pinned checksum rather than
+silently changing the CLI version. Updating the reviewed pins requires a code change.
+
+Manual dispatch remains available: blank inputs use the reviewed pins, while
+non-empty overrides are validated before download and build. Artifact names include
+the effective CLI and image versions. The workflow uses read-only repository
+permissions, does not push images and does not publish GitHub Releases.
 
 The future customer channel is a versioned **GitHub Release asset**, not these
 expiring CI artifacts. Release publication remains gated until provider integration,
