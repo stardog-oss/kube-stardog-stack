@@ -1,0 +1,92 @@
+name: Build CLI client image archive
+# Manual validation only. Release publication is deliberately not implemented here.
+on:
+  workflow_dispatch:
+    inputs:
+      cli_url:
+        description: Official HTTPS CLI ZIP URL (content is checksum-pinned)
+        default: https://downloads.stardog.com/stardog/stardog-cli-latest.zip
+        required: true
+        type: string
+      cli_sha256:
+        description: Reviewed SHA-256 of the CLI ZIP
+        required: true
+        type: string
+      cli_version:
+        description: Exact CLI version, verified by both CLI executables
+        required: true
+        type: string
+      image_version:
+        description: Explicit client image release version
+        required: true
+        type: string
+      python_image:
+        description: Digest-pinned Python slim Bookworm image
+        required: true
+        type: string
+      java_image:
+        description: Digest-pinned compatible Temurin JRE image
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  build-amd64:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Validate inputs before downloading
+        env:
+          CLI_URL: ${{ inputs.cli_url }}
+          CLI_SHA256: ${{ inputs.cli_sha256 }}
+          CLI_VERSION: ${{ inputs.cli_version }}
+          IMAGE_VERSION: ${{ inputs.image_version }}
+          PYTHON_IMAGE: ${{ inputs.python_image }}
+          JAVA_IMAGE: ${{ inputs.java_image }}
+        run: |
+          python3 - <<'PY'
+          import os,re,sys
+          from urllib.parse import urlsplit
+          sys.path.insert(0,'images/stardog-cli')
+          from prepare import pinned_image,image_reference
+          url=urlsplit(os.environ['CLI_URL'])
+          if url.scheme!='https' or url.netloc!='downloads.stardog.com' or url.query or url.fragment:
+              raise SystemExit('Use an official credential-free downloads.stardog.com HTTPS URL')
+          if not re.fullmatch('[0-9a-f]{64}',os.environ['CLI_SHA256']):
+              raise SystemExit('A reviewed SHA-256 is required')
+          image_reference(os.environ['CLI_VERSION'],os.environ['IMAGE_VERSION'],'amd64')
+          pinned_image(os.environ['PYTHON_IMAGE']);pinned_image(os.environ['JAVA_IMAGE'])
+          PY
+      - name: Run framework and archive checks
+        run: |
+          python3 -m unittest discover -s tools/stardog-auth/tests -v
+          python3 -m unittest discover -s images/stardog-cli/tests -v
+      - name: Download official CLI ZIP
+        env:
+          CLI_URL: ${{ inputs.cli_url }}
+        run: |
+          curl --proto '=https' --proto-redir '=https' --fail --silent --show-error --location \
+            --connect-timeout 15 --max-time 300 "$CLI_URL" --output "$RUNNER_TEMP/stardog-cli.zip"
+      - name: Build, test and export (no publication)
+        env:
+          CLI_SHA256: ${{ inputs.cli_sha256 }}
+          CLI_VERSION: ${{ inputs.cli_version }}
+          IMAGE_VERSION: ${{ inputs.image_version }}
+          PYTHON_IMAGE: ${{ inputs.python_image }}
+          JAVA_IMAGE: ${{ inputs.java_image }}
+        run: |
+          python3 images/stardog-cli/build.py \
+            --archive "$RUNNER_TEMP/stardog-cli.zip" --sha256 "$CLI_SHA256" \
+            --cli-version "$CLI_VERSION" --image-version "$IMAGE_VERSION" \
+            --runtime-image "$PYTHON_IMAGE" --java-image "$JAVA_IMAGE" \
+            --architecture amd64 --output "$RUNNER_TEMP/cli-image-artifacts"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stardog-cli-client-${{ inputs.image_version }}-cli${{ inputs.cli_version }}-amd64-validation
+          path: ${{ runner.temp }}/cli-image-artifacts/
+          if-no-files-found: error
+          retention-days: 14
