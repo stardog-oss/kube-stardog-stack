@@ -282,20 +282,7 @@ For private certificates, the Job initializes a JVM trust store from the standar
 
 ### Restore
 
-Use `stardog-admin db restore` with the full database backup URL and an appropriate SAS token to restore a database, following [Stardog's restore instructions](https://docs.stardog.com/operating-stardog/database-administration/backup-and-restore#restore-from-azure-blob-storage). For the tested Azure layout, the URL points to `<prefix>/<pod-name>/<database>?<SAS-token>`. Inspect the Blob directory containing `backup.metadata.bk`; do not use the shared root prefix. Restore is an operator action and is not run by this chart.
-
-### Validation
-
-Validated on December 1, 2026 in the `serge` sandbox with Stardog 12.2.0 and real Azure Blob Storage. The existing deployment was read-only, so the test used an isolated standalone pod with disposable storage and the sandbox image/license. The Helm release and existing server configuration were not upgraded.
-
-The live run preceded the final values alignment under `location.*` and addition of `cronjob.enabled`. After alignment, all chart tests, rendered-command script checks and Helm lint passed; the live Azure test was not repeated. The backup runner was unchanged by that alignment.
-
-- Rendered three schedules: daily for one database, alternating calendar dates for another, and discovery of all databases visible to a restricted test user. Manually started Jobs from the suspended CronJobs; all three completed successfully.
-- Confirmed separate execution prefixes for repeated backups of the same databases. The first live test exposed Azure's refusal to overwrite existing blobs, which the per-pod prefix fixes.
-- Restored both databases under new names from the discovery Job's Azure backups and verified the seeded triples matched.
-- Checked job logs for credential leakage. Local regression tests also exercise discovery errors, individual backup failures, URL argument handling, unique execution paths and unchanged CSI resources.
-
-This validates the Azure backup/restore path and rendered Jobs. It does not validate an HA or replica deployment, elapsed cron scheduling, older Stardog versions, or S3/GCP providers.
+Use `stardog-admin db restore` with the full database backup URL and an appropriate SAS token to restore a database, following [Stardog's restore instructions](https://docs.stardog.com/operating-stardog/database-administration/backup-and-restore#restore-from-azure-blob-storage). The Azure backup URL points to `<prefix>/<pod-name>/<database>?<SAS-token>`. Inspect the Blob directory containing `backup.metadata.bk`; do not use the shared root prefix. Restore is an operator action and is not run by this chart.
 
 ### Provider extensions
 
