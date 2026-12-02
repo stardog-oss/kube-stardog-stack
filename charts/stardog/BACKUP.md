@@ -74,7 +74,7 @@ backup:
       customPersistentVolume: <PERSISTENT_VOLUME>
 ```
 
-The misspelled keys `customPersitentVolume` and `customPersitentVolumeClaim` remain supported for backward compatibility and are deprecated. Use the correctly spelled `customPersistentVolume` and `customPersistentVolumeClaim` keys in new values files. If both claim keys are set, the correctly spelled key takes precedence. When the legacy claim key is used, Helm includes a deprecation warning in the rendered StatefulSet manifest. The misspelled keys will be removed in a future chart release.
+The misspelled keys `customPersitentVolume` and `customPersitentVolumeClaim` remain supported for backward compatibility and are deprecated. Use the correctly spelled `customPersistentVolume` and `customPersistentVolumeClaim` keys in new values files. If both claim keys are set, the correctly spelled key takes precedence. When either legacy key is used, Helm includes a deprecation warning in the rendered StatefulSet manifest and the install/upgrade notes. The misspelled keys will be removed in a future chart release.
 
 Ensure the storage supports `ReadWriteMany` access and size it appropriately for your retention plan.
 

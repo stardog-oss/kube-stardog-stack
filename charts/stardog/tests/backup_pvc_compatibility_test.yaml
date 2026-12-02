@@ -1,0 +1,57 @@
+suite: Backup PVC spelling compatibility
+templates:
+  - statefulset.yaml
+values:
+  - values/values-stardog.yaml
+set:
+  backup.enabled: true
+  backup.location.persistentVolume.enabled: true
+tests:
+  - it: accepts the corrected claim key without the legacy key
+    set:
+      backup.location.persistentVolume.customPersistentVolumeClaim: current-claim
+    asserts:
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: RELEASE-NAME-stardog-backup
+            persistentVolumeClaim: {claimName: current-claim}
+  - it: preserves the legacy claim key as a fallback
+    set:
+      backup.location.persistentVolume.customPersitentVolumeClaim: legacy-claim
+    asserts:
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: RELEASE-NAME-stardog-backup
+            persistentVolumeClaim: {claimName: legacy-claim}
+  - it: prefers the corrected key when both are populated
+    set:
+      backup.location.persistentVolume.customPersistentVolumeClaim: current-claim
+      backup.location.persistentVolume.customPersitentVolumeClaim: legacy-claim
+    asserts:
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: RELEASE-NAME-stardog-backup
+            persistentVolumeClaim: {claimName: current-claim}
+  - it: falls back when the corrected key is explicitly empty
+    set:
+      backup.location.persistentVolume.customPersistentVolumeClaim: ""
+      backup.location.persistentVolume.customPersitentVolumeClaim: legacy-claim
+    asserts:
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: RELEASE-NAME-stardog-backup
+            persistentVolumeClaim: {claimName: legacy-claim}
+  - it: does not add a backup volume when backups are disabled
+    set:
+      backup.enabled: false
+      backup.location.persistentVolume.customPersitentVolumeClaim: legacy-claim
+    asserts:
+      - notContains:
+          path: spec.template.spec.volumes
+          content:
+            name: RELEASE-NAME-stardog-backup
+            persistentVolumeClaim: {claimName: legacy-claim}

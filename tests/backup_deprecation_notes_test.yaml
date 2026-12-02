@@ -1,0 +1,77 @@
+suite: Umbrella backup spelling deprecation warning
+templates:
+  - NOTES.txt
+set:
+  global.stardog.enabled: true
+  stardog.backup.enabled: true
+  stardog.backup.credentialsSecret: backup-user
+  stardog.backup.location.persistentVolume.enabled: true
+tests:
+  - it: warns for a legacy claim
+    set:
+      stardog.backup.location.persistentVolume.customPersitentVolumeClaim: legacy-claim
+    asserts:
+      - matchRegex:
+          path: raw
+          pattern: 'WARNING: customPersitentVolume and customPersitentVolumeClaim are deprecated'
+      - matchRegex:
+          path: raw
+          pattern: 'Use customPersistentVolume and customPersistentVolumeClaim; correctly spelled values take precedence'
+  - it: warns for a legacy volume key
+    set:
+      stardog.backup.location.persistentVolume.customPersitentVolume: legacy-volume
+    asserts:
+      - matchRegex:
+          path: raw
+          pattern: 'WARNING: customPersitentVolume and customPersitentVolumeClaim are deprecated'
+      - matchRegex:
+          path: raw
+          pattern: 'Use customPersistentVolume and customPersistentVolumeClaim; correctly spelled values take precedence'
+  - it: warns even when the corrected claim takes precedence
+    set:
+      stardog.backup.location.persistentVolume.customPersistentVolumeClaim: current-claim
+      stardog.backup.location.persistentVolume.customPersitentVolumeClaim: legacy-claim
+    asserts:
+      - matchRegex:
+          path: raw
+          pattern: 'WARNING: customPersitentVolume and customPersitentVolumeClaim are deprecated'
+      - matchRegex:
+          path: raw
+          pattern: 'Use customPersistentVolume and customPersistentVolumeClaim; correctly spelled values take precedence'
+  - it: does not warn for corrected keys only
+    set:
+      stardog.backup.location.persistentVolume.customPersistentVolumeClaim: current-claim
+      stardog.backup.location.persistentVolume.customPersistentVolume: current-volume
+    asserts:
+      - notMatchRegex:
+          path: raw
+          pattern: 'WARNING: customPersitentVolume and customPersitentVolumeClaim are deprecated'
+  - it: does not warn for empty legacy defaults
+    asserts:
+      - notMatchRegex:
+          path: raw
+          pattern: 'WARNING: customPersitentVolume and customPersitentVolumeClaim are deprecated'
+  - it: does not warn when backups are disabled
+    set:
+      stardog.backup.enabled: false
+      stardog.backup.location.persistentVolume.customPersitentVolumeClaim: legacy-claim
+    asserts:
+      - notMatchRegex:
+          path: raw
+          pattern: "WARNING: customPersitentVolume"
+  - it: does not warn when persistent-volume storage is disabled
+    set:
+      stardog.backup.location.persistentVolume.enabled: false
+      stardog.backup.location.persistentVolume.customPersitentVolumeClaim: legacy-claim
+    asserts:
+      - notMatchRegex:
+          path: raw
+          pattern: "WARNING: customPersitentVolume"
+  - it: does not warn when the Stardog subchart is disabled
+    set:
+      global.stardog.enabled: false
+      stardog.backup.location.persistentVolume.customPersitentVolumeClaim: legacy-claim
+    asserts:
+      - notMatchRegex:
+          path: raw
+          pattern: "WARNING: customPersitentVolume"
