@@ -228,6 +228,8 @@ Authenticate these commands as your Stardog administrator. For a fixed list, sco
 
 Each schedule creates its own CronJob. Names must be unique lowercase DNS labels of at most 20 characters. Supply `databases: []` explicitly to discover every database visible to the backup user on each run, including databases created after installation. Supply a non-empty list to back up just those databases.
 
+Database names must be unique within each schedule. The same database can appear in different schedules because each execution uses its own destination prefix.
+
 ```yaml
 databaseBackup:
   enabled: true
@@ -264,14 +266,22 @@ The URL is injected through a Secret reference and is never embedded in the Cron
 
 ### Clusters and restore
 
-For an HA cluster, review [Stardog's backup replication behavior](https://docs.stardog.com/high-availability-cluster/operating-the-cluster/#backing-up-the-cluster) before using a shared Azure destination. To run a backup only on the node receiving the request, configure:
+For an HA cluster, Azure database backups require [Stardog backup replication](https://docs.stardog.com/high-availability-cluster/operating-the-cluster/#backing-up-the-cluster) to be disabled explicitly. Otherwise all server nodes receive the same URL and attempt to create the same blobs. With `cluster.enabled: true`, chart rendering fails unless `stardogProperties` contains exactly one unambiguous assignment:
 
 ```yaml
 stardogProperties: |
   pack.backups.replicated.scheme=none
 ```
 
-Merge this line with your other properties. It affects backup replication for both database and server backups, so the chart does not set it automatically. In a replica cluster, use a user and permissions provisioned on the primary; the new job does not attempt to create them.
+Merge this line with your other properties and ensure it is applied to the running server nodes. It affects backup replication for both database and server backups, so the chart requires an explicit choice instead of changing it automatically. In a replica cluster, use a user and permissions provisioned on the primary; the new job does not attempt to create them.
+
+### Required TLS
+
+When `tls.sparql.required: true`, the backup client connects through HTTPS on `ports.serverssl`; the main Stardog Service exposes this port when SPARQL TLS is enabled. The default endpoint uses the Service's full DNS name, which must be included in the server certificate's subject alternative names. To use a different certificate-matching address, set `databaseBackup.serverUrl`, for example `https://sparql.example.com:443`. A plaintext override is rejected when TLS is required.
+
+For private certificates, the Job initializes a JVM trust store from the standard JVM roots and the configured `tls.truststore.caSecretName`/`caSecretKey` when trust-store support is enabled. Otherwise it imports the public `tls.crt` chain from the resolved SPARQL TLS Secret. Only the selected public certificate key is mounted, not `tls.key`. This store is memory-backed and supplied to the backup CLI through `JAVA_TOOL_OPTIONS`; certificate and hostname verification remain enabled. If neither certificate Secret is configured, the client uses the image's default JVM roots. Deployments using a prebuilt private server keystore must supply the corresponding CA Secret or use a publicly trusted server certificate.
+
+### Restore
 
 Use `stardog-admin db restore` with the full database backup URL and an appropriate SAS token to restore a database, following [Stardog's restore instructions](https://docs.stardog.com/operating-stardog/database-administration/backup-and-restore#restore-from-azure-blob-storage). For the tested Azure layout, the URL points to `<prefix>/<pod-name>/<database>?<SAS-token>`. Inspect the Blob directory containing `backup.metadata.bk`; do not use the shared root prefix. Restore is an operator action and is not run by this chart.
 

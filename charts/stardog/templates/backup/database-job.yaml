@@ -1,5 +1,35 @@
 {{- if and .Values.databaseBackup.enabled .Values.databaseBackup.cronjob.enabled }}
 {{- $cfg := .Values.databaseBackup }}
+{{- if .Values.cluster.enabled }}
+{{- $replication := regexFindAll `(?m)^[ \t]*pack\.backups\.replicated\.scheme[^\r\n]*` .Values.stardogProperties -1 }}
+{{- if or (ne (len $replication) 1) (not (regexMatch `^[ \t]*pack\.backups\.replicated\.scheme[ \t]*=[ \t]*none[ \t]*$` (first $replication | default ""))) }}
+{{- fail "Azure database backups on a cluster require exactly one explicit pack.backups.replicated.scheme=none in stardogProperties to prevent nodes writing the same blobs." }}
+{{- end }}
+{{- end }}
+{{- $tlsRequired := eq (include "stardog.sparqlTlsRequired" .) "true" }}
+{{- if and $tlsRequired (ne (include "stardog.sparqlTlsEnabled" .) "true") }}
+{{- fail "tls.sparql.required=true requires tls.sparql.enabled=true." }}
+{{- end }}
+{{- $endpoint := printf "http://%s.%s.svc.%s:%v" (include "sdcommon.fullname" .) .Release.Namespace .Values.clusterDomain .Values.ports.server }}
+{{- if $tlsRequired }}
+{{- $endpoint = printf "https://%s.%s.svc.%s:%v" (include "sdcommon.fullname" .) .Release.Namespace .Values.clusterDomain .Values.ports.serverssl }}
+{{- end }}
+{{- if $cfg.serverUrl }}
+{{- $endpoint = $cfg.serverUrl }}
+{{- if and $tlsRequired (not (hasPrefix "https://" $endpoint)) }}
+{{- fail "databaseBackup.serverUrl must use https:// when tls.sparql.required=true." }}
+{{- end }}
+{{- end }}
+{{- $trustSecret := "" }}
+{{- $trustKey := "tls.crt" }}
+{{- if hasPrefix "https://" $endpoint }}
+{{- if and .Values.tls.truststore.enabled .Values.tls.truststore.caSecretName }}
+{{- $trustSecret = .Values.tls.truststore.caSecretName }}
+{{- $trustKey = .Values.tls.truststore.caSecretKey }}
+{{- else }}
+{{- $trustSecret = include "stardog.sparqlTlsSecretName" . | trim }}
+{{- end }}
+{{- end }}
 {{- if ne $cfg.location.provider "azure" }}
 {{- fail "databaseBackup.location.provider must be azure; S3 and GCP database backups are not implemented yet." }}
 {{- end }}
@@ -26,10 +56,15 @@
 {{- if not (kindIs "slice" .databases) }}
 {{- fail "Each databaseBackup.schedules entry requires databases: [] or a list of database names." }}
 {{- end }}
+{{- $databases := dict }}
 {{- range .databases }}
 {{- if not (regexMatch "^[A-Za-z][A-Za-z0-9_-]*$" (toString .)) }}
 {{- fail "databaseBackup.schedules contains an invalid database name." }}
 {{- end }}
+{{- if hasKey $databases . }}
+{{- fail "databaseBackup.schedules must not contain duplicate database names within a schedule." }}
+{{- end }}
+{{- $_ := set $databases . true }}
 {{- end }}
 {{- end }}
 {{- include "sdcommon.ensureSecretExists" (dict "context" $ "name" $credentials "namespace" .Release.Namespace) }}
@@ -70,6 +105,30 @@ spec:
           automountServiceAccountToken: false
           securityContext:
             {{- toYaml .Values.securityContext | nindent 12 }}
+          {{- if $trustSecret }}
+          initContainers:
+            - name: backup-trust
+              image: {{ printf "%s/%s:%s" .Values.image.registry .Values.image.repository .Values.image.tag | quote }}
+              imagePullPolicy: {{ .Values.image.pullPolicy }}
+              securityContext:
+                {{- toYaml .Values.containerSecurityContext | nindent 16 }}
+              env:
+                - name: SOURCE_PASS
+                  value: {{ default "changeit" .Values.tls.truststore.sourcePass | quote }}
+              volumeMounts:
+                - name: backup-trust
+                  mountPath: /etc/stardog-backup-trust
+                - name: backup-ca
+                  mountPath: /etc/stardog-backup-ca
+                  readOnly: true
+                - name: tmp
+                  mountPath: /tmp
+              command:
+                - /bin/bash
+                - -c
+                - |
+                  {{- .Files.Get "files/database-backup-trust.sh" | nindent 18 }}
+          {{- end }}
           containers:
             - name: database-backup
               image: {{ printf "%s/%s:%s" .Values.image.registry .Values.image.repository .Values.image.tag | quote }}
@@ -86,9 +145,18 @@ spec:
               volumeMounts:
                 - name: tmp
                   mountPath: /tmp
+                {{- if $trustSecret }}
+                - name: backup-trust
+                  mountPath: /etc/stardog-backup-trust
+                  readOnly: true
+                {{- end }}
               env:
                 - name: STARDOG_HOST
-                  value: {{ printf "http://%s.%s.svc.%s:%v" (include "sdcommon.fullname" .) .Release.Namespace .Values.clusterDomain .Values.ports.server | quote }}
+                  value: {{ $endpoint | quote }}
+                {{- if $trustSecret }}
+                - name: JAVA_TOOL_OPTIONS
+                  value: "-Djavax.net.ssl.trustStore=/etc/stardog-backup-trust/trust.p12 -Djavax.net.ssl.trustStoreType=PKCS12 -Djavax.net.ssl.trustStorePassword=changeit"
+                {{- end }}
                 - name: STARDOG_USERNAME
                   valueFrom:
                     secretKeyRef:
@@ -120,6 +188,17 @@ spec:
           volumes:
             - name: tmp
               emptyDir: {}
+            {{- if $trustSecret }}
+            - name: backup-trust
+              emptyDir:
+                medium: Memory
+            - name: backup-ca
+              secret:
+                secretName: {{ $trustSecret | quote }}
+                items:
+                  - key: {{ $trustKey | quote }}
+                    path: ca.pem
+            {{- end }}
           {{- if or .Values.image.pullSecrets (and .Values.image.username .Values.image.password) }}
           imagePullSecrets:
             {{- with .Values.image.pullSecrets }}

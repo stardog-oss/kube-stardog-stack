@@ -14,6 +14,108 @@ set:
     - metadata:
         name: azure-destination
 tests:
+  - it: rejects repeated database names within one schedule
+    set:
+      databaseBackup.schedules:
+        - {name: daily, schedule: "0 1 * * *", databases: [db1, db1]}
+    asserts:
+      - failedTemplate:
+          errorMessage: databaseBackup.schedules must not contain duplicate database names within a schedule.
+  - it: rejects cluster backups with default replication
+    set:
+      cluster.enabled: true
+      cluster.zookeeperService: zk:2181
+    asserts:
+      - failedTemplate:
+          errorMessage: Azure database backups on a cluster require exactly one explicit pack.backups.replicated.scheme=none in stardogProperties to prevent nodes writing the same blobs.
+  - it: rejects ambiguous replication overrides
+    set:
+      cluster.enabled: true
+      cluster.zookeeperService: zk:2181
+      stardogProperties: |
+        pack.backups.replicated.scheme=none
+        pack.backups.replicated.scheme=all
+    asserts:
+      - failedTemplate:
+          errorMessage: Azure database backups on a cluster require exactly one explicit pack.backups.replicated.scheme=none in stardogProperties to prevent nodes writing the same blobs.
+  - it: rejects commented replication settings
+    set:
+      cluster.enabled: true
+      cluster.zookeeperService: zk:2181
+      stardogProperties: "# pack.backups.replicated.scheme=none"
+    asserts:
+      - failedTemplate:
+          errorMessage: Azure database backups on a cluster require exactly one explicit pack.backups.replicated.scheme=none in stardogProperties to prevent nodes writing the same blobs.
+  - it: allows explicitly disabled replication without changing server properties
+    set:
+      cluster.enabled: true
+      cluster.zookeeperService: zk:2181
+      stardogProperties: "  pack.backups.replicated.scheme = none  "
+    asserts:
+      - hasDocuments:
+          count: 1
+  - it: uses HTTPS and the SSL port when TLS is required
+    set:
+      tls.sparql.enabled: true
+      tls.sparql.required: true
+      tls.sparql.secretName: server-tls
+      ports.serverssl: 8443
+    asserts:
+      - contains:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env
+          content:
+            name: STARDOG_HOST
+            value: https://stardog-RELEASE-NAME.NAMESPACE.svc.cluster.local:8443
+      - equal:
+          path: spec.jobTemplate.spec.template.spec.initContainers[0].name
+          value: backup-trust
+      - equal:
+          path: spec.jobTemplate.spec.template.spec.volumes[2].secret
+          value:
+            secretName: server-tls
+            items:
+              - {key: tls.crt, path: ca.pem}
+      - contains:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env
+          content:
+            name: JAVA_TOOL_OPTIONS
+            value: -Djavax.net.ssl.trustStore=/etc/stardog-backup-trust/trust.p12 -Djavax.net.ssl.trustStoreType=PKCS12 -Djavax.net.ssl.trustStorePassword=changeit
+  - it: uses the configured custom CA instead of mounting the server private key
+    set:
+      tls.sparql.enabled: true
+      tls.sparql.required: true
+      tls.sparql.secretName: server-tls
+      tls.truststore.enabled: true
+      tls.truststore.caSecretName: private-ca
+      tls.truststore.caSecretKey: root.pem
+    asserts:
+      - equal:
+          path: spec.jobTemplate.spec.template.spec.volumes[2].secret
+          value:
+            secretName: private-ca
+            items:
+              - {key: root.pem, path: ca.pem}
+  - it: permits a certificate-matching HTTPS endpoint and JVM default public roots
+    set:
+      tls.sparql.enabled: true
+      tls.sparql.required: true
+      databaseBackup.serverUrl: https://sparql.example.com:443
+    asserts:
+      - contains:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env
+          content:
+            name: STARDOG_HOST
+            value: https://sparql.example.com:443
+      - notExists:
+          path: spec.jobTemplate.spec.template.spec.initContainers
+  - it: rejects a plaintext override when TLS is required
+    set:
+      tls.sparql.enabled: true
+      tls.sparql.required: true
+      databaseBackup.serverUrl: http://sparql.example.com:5820
+    asserts:
+      - failedTemplate:
+          errorMessage: databaseBackup.serverUrl must use https:// when tls.sparql.required=true.
   - it: does not render jobs when cronjob is disabled even with backups enabled
     set:
       databaseBackup.cronjob.enabled: false
