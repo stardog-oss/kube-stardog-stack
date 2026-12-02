@@ -1,6 +1,6 @@
 # Stardog Backup Guide
 
-This guide consolidates every option available in the Helm chart to back up Stardog. All approaches rely on the same CronJob scaffold, so you can start with a single configuration block and then plug in the storage backend that fits your environment.
+The chart provides independent server and database backup jobs. `backup.*` configures server backups, including the existing Azure CSI storage option described in sections 1 through 3. `databaseBackup.*` configures individual database backups to an Azure Blob URL, described in section 4. Both can be enabled together.
 
 ## 1. Enable the Backup CronJob
 
@@ -76,7 +76,7 @@ backup:
 
 Ensure the storage supports `ReadWriteMany` access and size it appropriately for your retention plan.
 
-### Azure Blob Storage (AKS)
+### Azure Blob Storage through CSI (AKS server backups)
 
 Azure backups are backed by a CSI-mounted PersistentVolume. The high-level flow is:
 
@@ -193,3 +193,101 @@ backup:
 ```
 
 If you require full control over the storage objects, fall back to the generic PersistentVolume configuration from earlier in this guide.
+
+## 4. Database Backups to Azure Blob URLs
+
+When installing the umbrella chart, nest the `databaseBackup` examples below under `stardog:`. The quickstart values template includes a commented example.
+
+This option runs `stardog-admin db backup --to <url> <database>` for each selected database. It uses [Stardog's Azure Blob backup URL](https://docs.stardog.com/operating-stardog/database-administration/backup-and-restore#backup-to-azure-blob-storage), requires no CSI volume, and is independent of `backup.enabled`. These are full individual database backups, including database metadata. They do not replace server backups or provide a full-system restore.
+
+### Credentials and destination
+
+Create two existing Kubernetes Secrets in the Helm release namespace:
+
+- A Stardog credential Secret with `username` and `password` keys. This feature uses an existing Stardog user; it does not provision a user or change the server backup role.
+- A destination Secret with a `url` key containing the complete URL, including its SAS token:
+
+  ```text
+  https://<storage-account>.blob.core.windows.net/<container>/<prefix>?<SAS-token>
+  ```
+
+Keep the SAS token URL-encoded as issued by Azure. The container must exist, the token must allow the backup's storage operations, and the Stardog server nodes must be able to reach it. Choose a prefix unique to this Stardog deployment. For a non-default Azure scheme or host, set `backup.azure.scheme` or `backup.azure.host` in `stardogProperties` as described by Stardog.
+
+The Stardog user needs `execute` permission on `admin:<database>` for every selected database. Discovery also needs `read` on `db:<database>` for every database that should appear. For all current and future databases, an administrator can provision a dedicated role:
+
+```bash
+stardog-admin role add database-backup
+stardog-admin role grant -a execute -o 'admin:*' -- database-backup
+stardog-admin role grant -a read -o 'db:*' -- database-backup
+stardog-admin user addrole -R database-backup -- <EXISTING_BACKUP_USER>
+```
+
+Authenticate these commands as your Stardog administrator. For a fixed list, scope the grants to those database names instead of `*`. Database administration permission also permits operations such as optimize and online/offline; it is broader than a backup-only permission. See the [Stardog security model](https://docs.stardog.com/operating-stardog/security/security-model).
+
+### Multiple schedules and database selection
+
+Each schedule creates its own CronJob. Names must be unique lowercase DNS labels of at most 20 characters. Supply `databases: []` explicitly to discover every database visible to the backup user on each run, including databases created after installation. Supply a non-empty list to back up just those databases.
+
+```yaml
+databaseBackup:
+  enabled: true
+  credentialsSecret: database-backup-user
+  location:
+    provider: azure
+    azure:
+      existingSecretName: azure-database-backup
+      existingSecretKey: url
+  cronjob:
+    enabled: true
+    timeZone: America/Toronto
+  schedules:
+    - name: database1-daily
+      schedule: "0 1 * * *"
+      databases: [database1]
+    - name: database2-alternate
+      schedule: "0 2 */2 * *"
+      databases: [database2]
+    - name: weekly-all
+      schedule: "0 3 * * 0"
+      databases: []
+```
+
+The `*/2` day-of-month expression selects alternating dates within each month, starting on the first. It is not a strict 48-hour interval across month boundaries. Cron scheduling does not express a continuous every-other-day interval; use an external interval scheduler if that timing is required. `timeZone` uses Kubernetes `spec.timeZone`, requiring Kubernetes 1.27 or later for stable support.
+
+All schedules share the Stardog credentials, provider, destination, time zone, suspend flag and job TTL. Set both `databaseBackup.enabled: true` and `databaseBackup.cronjob.enabled: true` to render the jobs, matching the server-backup enablement pattern. The `schedules` list replaces the default daily schedule when supplied. Set `databaseBackup.cronjob.suspend: true` to suspend all database backup schedules.
+
+Each execution appends its pod name to the configured prefix before the URL query string. Backups are stored under `<prefix>/<pod-name>/<database>/...`. This is required because Stardog's Azure writer rejects existing blobs at the same path. Retries and overlapping schedules get independent paths. Pod logs print the run identifier so the backup can be located without printing its SAS token. Configure Azure lifecycle management separately if you need retention or expiry of old runs.
+
+Each CronJob forbids overlapping runs of itself. Different schedules can run concurrently; avoid assigning the same database to overlapping schedules to reduce server load. Databases are backed up sequentially within one job. The job attempts the remaining databases after an individual backup fails and finishes with a nonzero status if any backup failed. Discovery errors, unrecognized database-list output and an empty visible database list also fail the job rather than reporting a successful backup.
+
+The URL is injected through a Secret reference and is never embedded in the CronJob command. Shell tracing is disabled, and CLI backup output is suppressed because it can include the destination token. Pod logs report only the database and success or failure. Investigate failures in the Stardog server logs. Rotate an expiring SAS token by updating the destination Secret; future jobs read the current value.
+
+### Clusters and restore
+
+For an HA cluster, review [Stardog's backup replication behavior](https://docs.stardog.com/high-availability-cluster/operating-the-cluster/#backing-up-the-cluster) before using a shared Azure destination. To run a backup only on the node receiving the request, configure:
+
+```yaml
+stardogProperties: |
+  pack.backups.replicated.scheme=none
+```
+
+Merge this line with your other properties. It affects backup replication for both database and server backups, so the chart does not set it automatically. In a replica cluster, use a user and permissions provisioned on the primary; the new job does not attempt to create them.
+
+Use `stardog-admin db restore` with the full database backup URL and an appropriate SAS token to restore a database, following [Stardog's restore instructions](https://docs.stardog.com/operating-stardog/database-administration/backup-and-restore#restore-from-azure-blob-storage). For the tested Azure layout, the URL points to `<prefix>/<pod-name>/<database>?<SAS-token>`. Inspect the Blob directory containing `backup.metadata.bk`; do not use the shared root prefix. Restore is an operator action and is not run by this chart.
+
+### Validation
+
+Validated on December 1, 2026 in the `serge` sandbox with Stardog 12.2.0 and real Azure Blob Storage. The existing deployment was read-only, so the test used an isolated standalone pod with disposable storage and the sandbox image/license. The Helm release and existing server configuration were not upgraded.
+
+The live run preceded the final values alignment under `location.*` and addition of `cronjob.enabled`. After alignment, all chart tests, rendered-command script checks and Helm lint passed; the live Azure test was not repeated. The backup runner was unchanged by that alignment.
+
+- Rendered three schedules: daily for one database, alternating calendar dates for another, and discovery of all databases visible to a restricted test user. Manually started Jobs from the suspended CronJobs; all three completed successfully.
+- Confirmed separate execution prefixes for repeated backups of the same databases. The first live test exposed Azure's refusal to overwrite existing blobs, which the per-pod prefix fixes.
+- Restored both databases under new names from the discovery Job's Azure backups and verified the seeded triples matched.
+- Checked job logs for credential leakage. Local regression tests also exercise discovery errors, individual backup failures, URL argument handling, unique execution paths and unchanged CSI resources.
+
+This validates the Azure backup/restore path and rendered Jobs. It does not validate an HA or replica deployment, elapsed cron scheduling, older Stardog versions, or S3/GCP providers.
+
+### Provider extensions
+
+SAT-715 implements `databaseBackup.location.provider: azure`. S3 and GCP database backup support are separate follow-ups; neither value is accepted yet. Provider validation and credential injection are separate from the shared database selection, scheduling and `db backup --to` runner. S3 can add its documented URL and optional IAM authentication; GCP additionally needs its credentials file mounted on the Stardog server nodes at the path referenced by `GOOGLE_APPLICATION_CREDENTIALS`. A file mounted only in the CronJob would not be sufficient. These extensions do not require changing the server backup configuration or the schedule format.

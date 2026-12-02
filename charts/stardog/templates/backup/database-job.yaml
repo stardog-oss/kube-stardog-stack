@@ -1,0 +1,134 @@
+{{- if and .Values.databaseBackup.enabled .Values.databaseBackup.cronjob.enabled }}
+{{- $cfg := .Values.databaseBackup }}
+{{- if ne $cfg.location.provider "azure" }}
+{{- fail "databaseBackup.location.provider must be azure; S3 and GCP database backups are not implemented yet." }}
+{{- end }}
+{{- $credentials := required "databaseBackup.credentialsSecret is required." $cfg.credentialsSecret }}
+{{- $destination := required "databaseBackup.location.azure.existingSecretName is required." $cfg.location.azure.existingSecretName }}
+{{- $destinationKey := required "databaseBackup.location.azure.existingSecretKey is required." $cfg.location.azure.existingSecretKey }}
+{{- if or (not (kindIs "slice" $cfg.schedules)) (empty $cfg.schedules) }}
+{{- fail "databaseBackup.schedules must be a non-empty list." }}
+{{- end }}
+{{- $names := dict }}
+{{- range $cfg.schedules }}
+{{- if not (kindIs "map" .) }}
+{{- fail "Each databaseBackup.schedules entry must be a map." }}
+{{- end }}
+{{- $name := default "" .name | toString }}
+{{- if or (gt (len $name) 20) (not (regexMatch "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$" $name)) }}
+{{- fail "Each databaseBackup.schedules name must be a lowercase DNS label of at most 20 characters." }}
+{{- end }}
+{{- if hasKey $names $name }}
+{{- fail "databaseBackup.schedules names must be unique." }}
+{{- end }}
+{{- $_ := set $names $name true }}
+{{- $_ := required "Each databaseBackup.schedules entry requires a schedule." .schedule }}
+{{- if not (kindIs "slice" .databases) }}
+{{- fail "Each databaseBackup.schedules entry requires databases: [] or a list of database names." }}
+{{- end }}
+{{- range .databases }}
+{{- if not (regexMatch "^[A-Za-z][A-Za-z0-9_-]*$" (toString .)) }}
+{{- fail "databaseBackup.schedules contains an invalid database name." }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- include "sdcommon.ensureSecretExists" (dict "context" $ "name" $credentials "namespace" .Release.Namespace) }}
+{{- include "sdcommon.ensureSecretExists" (dict "context" $ "name" $destination "namespace" .Release.Namespace) }}
+{{- /* CronJob names must leave room for the controller's Job suffix. Hash long
+release names so different releases do not collide when their prefixes match. */}}
+{{- $jobPrefix := include "stardog.fullname" . }}
+{{- if gt (len $jobPrefix) 27 }}
+{{- $jobPrefix = printf "%s-%s" ($jobPrefix | trunc 18 | trimSuffix "-") ($jobPrefix | sha256sum | trunc 8) }}
+{{- end }}
+{{- range $schedule := $cfg.schedules }}
+{{- with $ }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ $jobPrefix }}-db-{{ $schedule.name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "sdcommon.labels.standard" . | nindent 4 }}
+spec:
+  schedule: {{ $schedule.schedule | quote }}
+  {{- with $cfg.cronjob.timeZone }}
+  timeZone: {{ . | quote }}
+  {{- end }}
+  suspend: {{ $cfg.cronjob.suspend }}
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      ttlSecondsAfterFinished: {{ $cfg.cronjob.ttlSecondsAfterFinished }}
+      backoffLimit: 3
+      template:
+        metadata:
+          labels:
+            {{- include "sdcommon.labels.standard" . | nindent 12 }}
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          containers:
+            - name: database-backup
+              image: {{ printf "%s/%s:%s" .Values.image.registry .Values.image.repository .Values.image.tag | quote }}
+              imagePullPolicy: {{ .Values.image.pullPolicy }}
+              securityContext:
+                {{- toYaml .Values.containerSecurityContext | nindent 16 }}
+              resources:
+                requests:
+                  memory: 250Mi
+                  cpu: 300m
+                limits:
+                  memory: 250Mi
+                  cpu: 300m
+              volumeMounts:
+                - name: tmp
+                  mountPath: /tmp
+              env:
+                - name: STARDOG_HOST
+                  value: {{ printf "http://%s.%s.svc.%s:%v" (include "sdcommon.fullname" .) .Release.Namespace .Values.clusterDomain .Values.ports.server | quote }}
+                - name: STARDOG_USERNAME
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ $credentials | quote }}
+                      key: username
+                - name: STARDOG_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ $credentials | quote }}
+                      key: password
+                - name: BACKUP_PROVIDER
+                  value: {{ $cfg.location.provider | quote }}
+                - name: BACKUP_URL
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ $destination | quote }}
+                      key: {{ $destinationKey | quote }}
+                - name: BACKUP_DATABASES
+                  value: {{ join "\n" $schedule.databases | quote }}
+                - name: BACKUP_RUN_ID
+                  valueFrom:
+                    fieldRef:
+                      fieldPath: metadata.name
+              command:
+                - /bin/bash
+                - -c
+                - |
+                  {{- .Files.Get "files/database-backup.sh" | nindent 18 }}
+          volumes:
+            - name: tmp
+              emptyDir: {}
+          {{- if or .Values.image.pullSecrets (and .Values.image.username .Values.image.password) }}
+          imagePullSecrets:
+            {{- with .Values.image.pullSecrets }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+            {{- if and .Values.image.username .Values.image.password }}
+            - name: {{ .Release.Name }}-image-pull-secret
+            {{- end }}
+          {{- end }}
+{{- end }}
+{{- end }}
+{{- end }}

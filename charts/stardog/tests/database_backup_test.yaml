@@ -1,0 +1,231 @@
+suite: Database Backup CronJob
+templates:
+  - backup/database-job.yaml
+values:
+  - values/values-stardog.yaml
+set:
+  databaseBackup.enabled: true
+  databaseBackup.cronjob.enabled: true
+  databaseBackup.credentialsSecret: database-backup-user
+  databaseBackup.location.azure.existingSecretName: azure-destination
+  global.__secretFixtures:
+    - metadata:
+        name: database-backup-user
+    - metadata:
+        name: azure-destination
+tests:
+  - it: does not render jobs when cronjob is disabled even with backups enabled
+    set:
+      databaseBackup.cronjob.enabled: false
+      databaseBackup.credentialsSecret: ""
+      databaseBackup.location.azure.existingSecretName: ""
+    asserts:
+      - hasDocuments:
+          count: 0
+  - it: creates independent schedules for selected databases and all databases
+    set:
+      databaseBackup.schedules:
+        - name: daily
+          schedule: "0 1 * * *"
+          databases: [database1]
+        - name: alternate-dates
+          schedule: "0 2 */2 * *"
+          databases: [database2]
+        - name: weekly-all
+          schedule: "0 3 * * 0"
+          databases: []
+    asserts:
+      - hasDocuments:
+          count: 3
+      - documentIndex: 0
+        equal:
+          path: metadata.name
+          value: RELEASE-NAME-stardog-db-daily
+      - documentIndex: 1
+        equal:
+          path: spec.schedule
+          value: "0 2 */2 * *"
+      - documentIndex: 1
+        contains:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env
+          content:
+            name: BACKUP_DATABASES
+            value: database2
+      - documentIndex: 2
+        contains:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env
+          content:
+            name: BACKUP_DATABASES
+            value: ""
+  - it: rejects duplicate schedule names
+    set:
+      databaseBackup.schedules:
+        - {name: daily, schedule: "0 1 * * *", databases: []}
+        - {name: daily, schedule: "0 2 * * *", databases: [db1]}
+    asserts:
+      - failedTemplate:
+          errorMessage: databaseBackup.schedules names must be unique.
+  - it: rejects an empty schedule list
+    set:
+      databaseBackup.schedules: []
+    asserts:
+      - failedTemplate:
+          errorMessage: databaseBackup.schedules must be a non-empty list.
+  - it: requires an explicit database selection to prevent accidental full backups
+    set:
+      databaseBackup.schedules:
+        - {name: daily, schedule: "0 1 * * *"}
+    asserts:
+      - failedTemplate:
+          errorMessage: "Each databaseBackup.schedules entry requires databases: [] or a list of database names."
+  - it: rejects names that cannot identify a CronJob
+    set:
+      databaseBackup.schedules:
+        - {name: Invalid_Name, schedule: "0 1 * * *", databases: []}
+    asserts:
+      - failedTemplate:
+          errorMessage: Each databaseBackup.schedules name must be a lowercase DNS label of at most 20 characters.
+  - it: is disabled by default
+    set:
+      databaseBackup.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0
+  - it: runs independently of server backups and injects only Secret references
+    asserts:
+      - isKind:
+          of: CronJob
+      - equal:
+          path: spec.concurrencyPolicy
+          value: Forbid
+      - contains:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env
+          content:
+            name: BACKUP_RUN_ID
+            valueFrom:
+              fieldRef:
+                fieldPath: metadata.name
+      - contains:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env
+          content:
+            name: BACKUP_URL
+            valueFrom:
+              secretKeyRef:
+                name: azure-destination
+                key: url
+      - contains:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env
+          content:
+            name: STARDOG_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                name: database-backup-user
+                key: password
+      - contains:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env
+          content:
+            name: BACKUP_DATABASES
+            value: ""
+  - it: supports a configured list, secret key, cluster domain and schedule
+    set:
+      databaseBackup.schedules:
+        - name: selected
+          schedule: "0 4 * * *"
+          databases: [db1, db2]
+      databaseBackup.location.azure.existingSecretKey: backup-url
+      databaseBackup.cronjob.timeZone: America/Toronto
+      databaseBackup.cronjob.suspend: true
+      clusterDomain: example.internal
+    asserts:
+      - equal:
+          path: spec.schedule
+          value: "0 4 * * *"
+      - equal:
+          path: spec.timeZone
+          value: America/Toronto
+      - equal:
+          path: spec.suspend
+          value: true
+      - contains:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env
+          content:
+            name: BACKUP_DATABASES
+            value: "db1\ndb2"
+      - contains:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env
+          content:
+            name: STARDOG_HOST
+            value: http://stardog-RELEASE-NAME.NAMESPACE.svc.example.internal:5820
+      - contains:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env
+          content:
+            name: BACKUP_URL
+            valueFrom:
+              secretKeyRef:
+                name: azure-destination
+                key: backup-url
+  - it: renders both explicit and generated image pull secrets
+    set:
+      image.pullSecrets: [{name: explicit-secret}]
+      image.username: image-user
+      image.password: image-password
+    asserts:
+      - equal:
+          path: spec.jobTemplate.spec.template.spec.imagePullSecrets
+          value:
+            - name: explicit-secret
+            - name: RELEASE-NAME-image-pull-secret
+  - it: rejects providers reserved for future tickets
+    set:
+      databaseBackup.location.provider: s3
+    asserts:
+      - failedTemplate:
+          errorMessage: "databaseBackup.location.provider must be azure; S3 and GCP database backups are not implemented yet."
+  - it: requires Stardog credentials
+    set:
+      databaseBackup.credentialsSecret: ""
+    asserts:
+      - failedTemplate:
+          errorMessage: databaseBackup.credentialsSecret is required.
+  - it: requires a destination secret
+    set:
+      databaseBackup.location.azure.existingSecretName: ""
+    asserts:
+      - failedTemplate:
+          errorMessage: databaseBackup.location.azure.existingSecretName is required.
+  - it: requires a destination secret key
+    set:
+      databaseBackup.location.azure.existingSecretKey: ""
+    asserts:
+      - failedTemplate:
+          errorMessage: databaseBackup.location.azure.existingSecretKey is required.
+  - it: rejects invalid database names
+    set:
+      databaseBackup.schedules:
+        - name: invalid
+          schedule: "0 1 * * *"
+          databases: ["db1; echo injected"]
+    asserts:
+      - failedTemplate:
+          errorMessage: databaseBackup.schedules contains an invalid database name.
+  - it: requires databases to be a list
+    set:
+      databaseBackup.schedules:
+        - name: invalid
+          schedule: "0 1 * * *"
+          databases: db1
+    asserts:
+      - failedTemplate:
+          errorMessage: "Each databaseBackup.schedules entry requires databases: [] or a list of database names."
+  - it: checks destination secret existence
+    set:
+      databaseBackup.location.azure.existingSecretName: missing-destination
+    asserts:
+      - failedTemplate:
+          errorMessage: "Secret NAMESPACE/missing-destination not found. Please create it or choose an existing secret."
+  - it: checks Stardog credential secret existence
+    set:
+      databaseBackup.credentialsSecret: missing-user
+    asserts:
+      - failedTemplate:
+          errorMessage: "Secret NAMESPACE/missing-user not found. Please create it or choose an existing secret."

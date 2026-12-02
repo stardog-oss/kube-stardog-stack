@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+- SAT-715: add independent Azure Blob URL database backups under `databaseBackup.*`, with multiple schedules, per-schedule database lists or discovery, existing Secret credentials, and a shared runner for future S3/GCP support. Preserve existing server backups and Azure CSI resources.
+- Give each database backup pod its own destination prefix so repeated Azure backups and retries do not collide with existing blobs. Validate Azure backup and restore against Stardog 12.2.0 in the serge sandbox.
+- Align database backup values with server backups: select the provider under `location.provider`, configure Azure URL Secrets under `location.azure`, and require both `enabled` and `cronjob.enabled` to render scheduled jobs.
+
 ## 4.3.1
 - SAT-894: disable tracing before secret handling in post-install and TLS-init scripts, remove password echoes, and preserve passwords containing whitespace or shell metacharacters.
 - Authenticate every backup provisioning command with the mounted admin password, propagate failures, and resume partially completed role/user setup on retries.

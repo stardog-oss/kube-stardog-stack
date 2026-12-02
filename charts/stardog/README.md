@@ -53,6 +53,7 @@ Configuration Parameters
 | `admin.password`                             | Stardog admin password |
 | `additionalStardogProperties`                | Allow adding extra settings to the `stardog.properties` file |
 | `backup.*`                                   | Enables the built-in backup CronJob and selects the storage target; see [`BACKUP.md`](BACKUP.md) for the complete matrix |
+| `databaseBackup.*`                           | Independent Azure URL database backups with multiple schedules, each selecting all visible databases or a list; see [`BACKUP.md`](BACKUP.md#4-database-backups-to-azure-blob-urls) |
 | `cluster.enabled`                            | Enable Stardog Cluster |
 | `cluster.zookeeperService`                   | ZooKeeper connection string (CSV of `host:port` pairs) when using a shared or external ensemble |
 | `cluster.zookeeperSessionTolerance.enabled`   | Master switch for the ZooKeeper session tolerance settings below (default `true`); see [ZooKeeper session tolerance](#zookeeper-session-tolerance) |
