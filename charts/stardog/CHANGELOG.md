@@ -1,6 +1,7 @@
 # Changelog
 
 ## 4.3.1
+- Support the corrected `customPersistentVolume` and `customPersistentVolumeClaim` backup keys while retaining the misspelled keys with a rendered deprecation warning.
 - SAT-894: disable tracing before secret handling in post-install and TLS-init scripts, remove password echoes, and preserve passwords containing whitespace or shell metacharacters.
 - Authenticate every backup provisioning command with the mounted admin password, propagate failures, and resume partially completed role/user setup on retries.
 - Render explicit and generated image pull secrets together under the hook pod spec and use `clusterDomain` in its hostname.
