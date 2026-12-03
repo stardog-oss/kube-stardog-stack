@@ -410,6 +410,88 @@ tests:
             name: metrics-exporter
             image: busybox:latest
 
+  - it: should retain the original entrypoint and volume paths by default
+    asserts:
+      - matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: 'exec "?/docker-entrypoint.sh"? zkServer.sh start-foreground'
+      - equal:
+          path: spec.template.spec.containers[0].volumeMounts[0].mountPath
+          value: /data
+      - equal:
+          path: spec.template.spec.containers[0].volumeMounts[1].mountPath
+          value: /datalog
+
+  - it: should support custom entrypoint and volume paths
+    set:
+      paths:
+        entrypoint: /opt/zookeeper/bin/entrypoint.sh
+        data: /var/zookeeper/data
+        datalog: /var/zookeeper/datalog
+    asserts:
+      - matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: 'exec "/opt/zookeeper/bin/entrypoint.sh" zkServer.sh start-foreground'
+      - equal:
+          path: spec.template.spec.containers[0].volumeMounts[0].mountPath
+          value: /var/zookeeper/data
+      - equal:
+          path: spec.template.spec.containers[0].volumeMounts[1].mountPath
+          value: /var/zookeeper/datalog
+      - equal:
+          path: spec.template.spec.containers[0].volumeMounts[1].subPath
+          value: datalog
+
+  - it: should use custom paths in the volume permissions init container
+    set:
+      volumePermissions.enabled: true
+      paths:
+        data: /var/zookeeper/data
+        datalog: /var/zookeeper/datalog
+    asserts:
+      - equal:
+          path: spec.template.spec.initContainers[0].volumeMounts[0].mountPath
+          value: /var/zookeeper/data
+      - equal:
+          path: spec.template.spec.initContainers[0].volumeMounts[1].mountPath
+          value: /var/zookeeper/datalog
+      - matchRegex:
+          path: spec.template.spec.initContainers[0].command[2]
+          pattern: 'chown -R 1000:1000 "/var/zookeeper/data"'
+      - matchRegex:
+          path: spec.template.spec.initContainers[0].command[2]
+          pattern: 'chown -R 1000:1000 "/var/zookeeper/datalog"'
+
+  - it: should use custom paths with a separate datalog claim
+    set:
+      persistence.datalog.enabled: true
+      paths:
+        data: /var/zookeeper/data
+        datalog: /var/zookeeper/datalog
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].volumeMounts[1].name
+          value: datalog
+      - equal:
+          path: spec.template.spec.containers[0].volumeMounts[1].mountPath
+          value: /var/zookeeper/datalog
+
+  - it: should use custom paths when persistence is disabled
+    set:
+      persistence.enabled: false
+      paths:
+        data: /var/zookeeper/data
+        datalog: /var/zookeeper/datalog
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].volumeMounts[0].mountPath
+          value: /var/zookeeper/data
+      - equal:
+          path: spec.template.spec.containers[0].volumeMounts[1].name
+          value: datalog
+      - equal:
+          path: spec.template.spec.containers[0].volumeMounts[1].mountPath
+          value: /var/zookeeper/datalog
   # Image Pull Secrets
   - it: should add image pull secrets when configured
     set:
@@ -421,3 +503,4 @@ tests:
           path: spec.template.spec.imagePullSecrets
           content:
             name: my-registry-secret
+

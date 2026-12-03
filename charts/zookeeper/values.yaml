@@ -1,5 +1,11 @@
 # Default values for zookeeper.
 
+# Image-specific paths. Defaults preserve the upstream chart behavior.
+paths:
+  entrypoint: /docker-entrypoint.sh
+  data: /data
+  datalog: /datalog
+
 nameOverride: ""
 fullnameOverride: ""
 
