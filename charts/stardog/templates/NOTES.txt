@@ -27,6 +27,11 @@ APP VERSION: {{ .Chart.AppVersion }}
 {{- end }}
 
 ** Please be patient while the chart is being deployed **
+{{- if and .Values.backup.enabled .Values.backup.location.persistentVolume.enabled (or .Values.backup.location.persistentVolume.customPersitentVolume .Values.backup.location.persistentVolume.customPersitentVolumeClaim) }}
+
+WARNING: customPersitentVolume and customPersitentVolumeClaim are deprecated. Use customPersistentVolume and customPersistentVolumeClaim; correctly spelled values take precedence. The misspelled keys will be removed in a future chart release.
+{{- end }}
+
 {{- if eq (include "stardog.replicaClusterEnabled" .) "true" }}
 
 *** READ-ONLY REPLICA CLUSTER (beta) ***

@@ -25,6 +25,10 @@ kind: StatefulSet
 metadata:
   name: {{ include "sdcommon.fullname" . }}
   namespace: {{ .Release.Namespace }}
+  {{- if and .Values.backup.enabled .Values.backup.location.persistentVolume.enabled (or .Values.backup.location.persistentVolume.customPersitentVolume .Values.backup.location.persistentVolume.customPersitentVolumeClaim) }}
+  annotations:
+    stardog.com/deprecation-warning: "customPersitentVolume and customPersitentVolumeClaim are deprecated. Use customPersistentVolume and customPersistentVolumeClaim."
+  {{- end }}
   labels:
     {{ include "sdcommon.labels.standard" . | nindent 4 }}
 spec:
