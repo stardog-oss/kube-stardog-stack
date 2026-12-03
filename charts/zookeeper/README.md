@@ -77,7 +77,25 @@ helm install my-zk ./zookeeper \
   --set persistence.datalog.enabled=true
 ```
 
-If `persistence.enabled=true` and `persistence.datalog.enabled=false` (default), `/datalog` is persisted as a **subPath inside the /data PVC**.
+If `persistence.enabled=true` and `persistence.datalog.enabled=false` (default),
+the data-log directory is persisted as a **subPath inside the data PVC**.
+
+### Image-specific paths
+
+The chart defaults to the Docker Official ZooKeeper image's entrypoint and
+volume paths. For images with different paths, configure:
+
+- `paths.entrypoint`: startup entrypoint (default: `/docker-entrypoint.sh`)
+- `paths.data`: data-volume mount path (default: `/data`)
+- `paths.datalog`: data-log-volume mount path (default: `/datalog`)
+
+For example:
+
+```yaml
+paths:
+  entrypoint: /opt/zookeeper/bin/entrypoint.sh
+  data: /var/zookeeper/data
+  datalog: /var/zookeeper/datalog
 
 Disable persistence (uses emptyDir):
 
