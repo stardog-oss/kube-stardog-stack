@@ -363,3 +363,51 @@ tests:
     asserts:
       - failedTemplate:
           errorMessage: "restore.source.azure credentialsSecret cannot be combined with accountKey."
+
+  - it: treats the string false as disabled without rendering an unvalidated restore
+    set:
+      restore.enabled: "false"
+    asserts:
+      - notContains:
+          path: spec.template.spec.initContainers
+          content:
+            name: restore-stardog
+
+  - it: validates an Azure restore using only the credentials Secret
+    set:
+      global.__secretFixtures:
+        - metadata:
+            name: stardog-license
+        - metadata:
+            name: restore-azure-credentials
+          data:
+            accountname: c2VjcmV0YWNjb3VudA==
+      image.tag: 12.2.1
+      backup.enabled: false
+      restore:
+        enabled: true
+        id: azure-backup-10
+        source:
+          type: azure
+          path: cmc-backups/sd-stack/stardog-sd-stack-0
+          backupId: "10"
+          azure:
+            accountName: ""
+            containerName: restore-container
+            credentialsSecret: restore-azure-credentials
+        safety:
+          confirmEmptyVolumes: true
+    asserts:
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: restore-source
+            persistentVolumeClaim:
+              claimName: stardog-RELEASE-NAME-restore-azure-pvc
+              readOnly: true
+      - contains:
+          path: spec.template.spec.initContainers[0].volumeMounts
+          content:
+            name: restore-source
+            mountPath: /mnt/stardog-restore
+            readOnly: true

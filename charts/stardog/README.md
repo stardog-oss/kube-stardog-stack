@@ -97,7 +97,7 @@ Configuration Parameters
 | `restore.source.s3.*`                        | S3 bucket, region, and credentials Secret used when `restore.source.type=s3` |
 | `restore.safety.confirmEmptyVolumes`         | Required explicit acknowledgement that destination PVCs are empty |
 | `backup.cronjob.suspend`                     | Suspend scheduled backup Jobs without removing the CronJob |
-| `backup.restoreMetadata.enabled`             | Write a non-secret, copy-ready umbrella restore values fragment beside each PVC-backed backup |
+| `backup.restoreMetadata.enabled`             | Opt in to a non-secret, copy-ready restore values fragment (default `false`; PVC-backed metadata requires concurrent RWX access) |
 | `backup.restoreMetadata.directory`           | Directory on the backup PVC that stores generated restore values (default `.restore`) |
 | `backup.restoreMetadata.latestFileName`      | Stable filename for the newest generated restore values (default `latest-values.yaml`) |
 | `javaArgs`                                   | Java args for Stardog server |

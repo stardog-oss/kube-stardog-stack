@@ -1,0 +1,97 @@
+suite: Automatic S3 backup node discovery
+values:
+  - values/values-stardog.yaml
+templates:
+  - backup/job.yaml
+  - backup/source-service.yaml
+set:
+  backup.enabled: true
+  backup.cronjob.enabled: true
+  backup.restoreMetadata.enabled: true
+  backup.location.s3.enabled: true
+  backup.location.s3.accessKey: test-access
+  backup.location.s3.secretKey: test-secret
+tests:
+  - it: reads the source data claim read-only
+    template: backup/job.yaml
+    asserts:
+      - contains:
+          path: spec.jobTemplate.spec.template.spec.volumes
+          content:
+            name: source-node-data
+            persistentVolumeClaim:
+              claimName: stardog-data-stardog-RELEASE-NAME-0
+              readOnly: true
+      - contains:
+          path: spec.jobTemplate.spec.template.spec.containers[0].volumeMounts
+          content:
+            name: source-node-data
+            mountPath: /var/run/stardog-source
+            readOnly: true
+  - it: schedules alongside the exact source pod and inherits its tolerations
+    template: backup/job.yaml
+    set:
+      tolerations:
+        - key: dedicated
+          operator: Equal
+          value: stardog
+          effect: NoSchedule
+    asserts:
+      - equal:
+          path: spec.jobTemplate.spec.template.spec.affinity.podAffinity.requiredDuringSchedulingIgnoredDuringExecution[0].labelSelector.matchLabels
+          value:
+            statefulset.kubernetes.io/pod-name: stardog-RELEASE-NAME-0
+      - equal:
+          path: spec.jobTemplate.spec.template.spec.affinity.podAffinity.requiredDuringSchedulingIgnoredDuringExecution[0].topologyKey
+          value: kubernetes.io/hostname
+      - contains:
+          path: spec.jobTemplate.spec.template.spec.tolerations
+          content:
+            key: dedicated
+            operator: Equal
+            value: stardog
+            effect: NoSchedule
+  - it: routes the backup to the pod whose UUID is read
+    template: backup/job.yaml
+    asserts:
+      - contains:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env
+          content:
+            name: STARDOG_HOST
+            value: http://stardog-RELEASE-NAME-backup-source.NAMESPACE.svc.cluster.local:5820
+      - contains:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env
+          content:
+            name: S3_SOURCE_NODE_ID_FILE
+            value: /var/run/stardog-source/stardog.node-id
+  - it: selects only source pod zero even without cluster mode
+    template: backup/source-service.yaml
+    asserts:
+      - equal:
+          path: spec.selector
+          value:
+            app: stardog-RELEASE-NAME
+            statefulset.kubernetes.io/pod-name: stardog-RELEASE-NAME-0
+  - it: skips the discovery service for an explicit UUID
+    template: backup/source-service.yaml
+    set:
+      backup.restoreMetadata.s3NodeId: 881a39ca-cb9e-49eb-ba30-f99efac9ccf7
+    asserts:
+      - hasDocuments:
+          count: 0
+  - it: skips data mounts when metadata is disabled
+    template: backup/job.yaml
+    set:
+      backup.restoreMetadata.enabled: false
+    asserts:
+      - notExists:
+          path: spec.jobTemplate.spec.template.spec.volumes
+      - notExists:
+          path: spec.jobTemplate.spec.template.spec.affinity
+  - it: skips the discovery service when backups are disabled
+    template: backup/source-service.yaml
+    set:
+      backup.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0

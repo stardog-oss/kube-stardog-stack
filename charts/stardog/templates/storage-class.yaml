@@ -12,7 +12,7 @@ metadata:
 provisioner: blob.csi.azure.com
 parameters:
     containerName: {{ .Values.backup.location.azure.containerName }}
-    storageAccount: {{ .Values.backup.location.azure.accountName }}
+    storageAccount: {{ include "stardog.azureAccountName" (dict "context" . "azure" .Values.backup.location.azure "path" "backup.location.azure") }}
     protocol: {{ .Values.backup.location.azure.protocol }}
 {{- with .Values.backup.location.azure.storageClass.parameters }}
     {{- toYaml . | nindent 4 }}

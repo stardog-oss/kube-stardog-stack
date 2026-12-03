@@ -1,8 +1,8 @@
-{{- if and .Values.restore.enabled (eq .Values.restore.source.type "azure") }}
+{{- if and (eq (include "stardog.restoreEnabled" .) "true") (eq .Values.restore.source.type "azure") }}
 apiVersion: v1
 kind: PersistentVolume
 metadata:
-  name: {{ include "sdcommon.fullname" . }}-restore-azure-pv
+  name: {{ include "stardog.restoreAzurePVName" . }}
   labels:
     {{ include "sdcommon.labels.standard" . | nindent 4 }}
 spec:
@@ -16,8 +16,9 @@ spec:
     {{- toYaml .Values.restore.source.azure.mountOptions | nindent 4 }}
   csi:
     driver: blob.csi.azure.com
-    volumeHandle: {{ .Values.restore.source.azure.accountName }}-{{ .Values.restore.source.azure.containerName }}-restore
+    volumeHandle: {{ include "stardog.restoreAzurePVName" . }}
     volumeAttributes:
+      storageAccount: {{ include "stardog.azureAccountName" (dict "context" . "azure" .Values.restore.source.azure "path" "restore.source.azure") | quote }}
       containerName: {{ .Values.restore.source.azure.containerName }}
       protocol: {{ .Values.restore.source.azure.protocol }}
     nodeStageSecretRef:
@@ -37,6 +38,6 @@ spec:
   resources:
     requests:
       storage: {{ .Values.restore.source.azure.capacity }}
-  volumeName: {{ include "sdcommon.fullname" . }}-restore-azure-pv
+  volumeName: {{ include "stardog.restoreAzurePVName" . }}
   storageClassName: ""
 {{- end }}

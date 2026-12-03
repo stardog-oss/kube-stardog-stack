@@ -32,7 +32,7 @@ path. Access keys, secret keys, and passwords are never printed.
 ### Copy-ready restore values
 
 For Azure and generic PersistentVolume backups, each successful backup writes
-non-secret restore metadata to the same backup PVC by default:
+non-secret restore metadata to the same backup PVC when explicitly enabled:
 
 ```text
 .restore/backup-<BACKUP_ID>-values.yaml
@@ -314,3 +314,38 @@ backup:
 ```
 
 If you require full control over the storage objects, fall back to the generic PersistentVolume configuration from earlier in this guide.
+
+Azure `accountName` takes precedence when set. If omitted, the chart reads
+`accountname` from the configured `credentialsSecret` in the release namespace.
+Secret lookup requires cluster access; for offline `helm template`, set
+`accountName` explicitly (or use a server-side dry run against the cluster).
+
+### Automatic S3 source node identity
+
+With S3 restore metadata enabled, leave `backup.restoreMetadata.s3NodeId` empty:
+
+```yaml
+stardog:
+  backup:
+    restoreMetadata:
+      enabled: true
+      s3NodeId: ""
+```
+
+The Job reads pod 0's `stardog.node-id` through a read-only mount of its data
+PVC and sends the backup request through a dedicated Service selecting that
+same pod. Required pod affinity places the Job on the source node, allowing
+the chart's ReadWriteOnce data PVC to be shared. The Job inherits the source
+pod's node selector and tolerations. That node needs spare capacity for the
+Job's 300m CPU and 250Mi memory request.
+
+The UUID is captured before backup and checked again before metadata is
+written. Missing, invalid, changed, or conflicting identities fail metadata
+generation; the Job never selects a node from older backups in the bucket.
+This supports Stardog output that reports only `saved to BUCKET and key PREFIX`.
+No extra Kubernetes API permissions or manual UUID lookup are required.
+
+An explicit `s3NodeId` remains an override for installations that cannot mount
+the source PVC in the backup Job. In that mode no discovery Service or source
+PVC mount is created, and the operator must supply the UUID of a node actually
+participating in the backup and update it when that identity changes.

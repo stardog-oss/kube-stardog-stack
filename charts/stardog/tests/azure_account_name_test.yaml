@@ -1,0 +1,72 @@
+suite: Azure backup account name resolution
+values:
+  - values/values-stardog.yaml
+templates:
+  - storage-class.yaml
+set:
+  backup.enabled: true
+  backup.location.azure.enabled: true
+  backup.location.azure.containerName: backups
+  backup.location.azure.credentialsSecret: azure-credentials
+  global.__secretFixtures:
+    - metadata:
+        name: azure-credentials
+      data:
+        accountname: c2VjcmV0YWNjb3VudA==
+tests:
+  - it: uses the Secret account name for the storage class
+    template: storage-class.yaml
+    asserts:
+      - equal:
+          path: parameters.storageAccount
+          value: secretaccount
+  - it: prefers an explicit account name without reading the Secret
+    template: storage-class.yaml
+    set:
+      backup.location.azure.accountName: explicitaccount
+      global.__secretFixtures: []
+    asserts:
+      - equal:
+          path: parameters.storageAccount
+          value: explicitaccount
+  - it: reports a missing Secret
+    template: storage-class.yaml
+    set:
+      global.__secretFixtures: []
+    asserts:
+      - failedTemplate:
+          errorMessage: 'Cannot resolve backup.location.azure.accountName: Secret NAMESPACE/azure-credentials not found. Create the Secret or set accountName explicitly for offline rendering.'
+  - it: rejects a Secret from another namespace
+    template: storage-class.yaml
+    set:
+      global.__secretFixtures:
+        - metadata:
+            name: azure-credentials
+            namespace: another-namespace
+          data:
+            accountname: c2VjcmV0YWNjb3VudA==
+    asserts:
+      - failedTemplate:
+          errorMessage: 'Cannot resolve backup.location.azure.accountName: Secret NAMESPACE/azure-credentials not found. Create the Secret or set accountName explicitly for offline rendering.'
+  - it: reports a missing accountname key
+    template: storage-class.yaml
+    set:
+      global.__secretFixtures:
+        - metadata:
+            name: azure-credentials
+          data:
+            accountkey: ZHVtbXk=
+    asserts:
+      - failedTemplate:
+          errorMessage: 'Secret NAMESPACE/azure-credentials must contain data.accountname with a base64-encoded Azure storage account name (3-24 lowercase letters or digits).'
+  - it: rejects invalid encoded account names
+    template: storage-class.yaml
+    set:
+      global.__secretFixtures:
+        - metadata:
+            name: azure-credentials
+          data:
+            accountname: '%%%'
+    asserts:
+      - failedTemplate:
+          errorMessage: 'Secret NAMESPACE/azure-credentials must contain data.accountname with a base64-encoded Azure storage account name (3-24 lowercase letters or digits).'

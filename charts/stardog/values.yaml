@@ -204,6 +204,8 @@ restore:
     # Self-contained Azure Blob restore. The chart creates a restore-only
     # static PV/PVC; it does not require backup.enabled=true.
     azure:
+      # Optional with credentialsSecret: read accountname from the existing Secret.
+      # Offline helm template requires an explicit accountName.
       accountName: ""
       containerName: ""
       protocol: fuse
@@ -630,7 +632,10 @@ backup:
     ttlSecondsAfterFinished: 86400 # Time to live for the job after it finishes 86,400 seconds = 1 day
 
   restoreMetadata:
-    enabled: true # Write non-secret, copy-ready restore values after PVC-backed backups
+    enabled: false # Opt in to copy-ready restore values; mounted storage must support concurrent access (RWX)
+    # Optional override. When empty, the S3 metadata job discovers pod 0
+    # identity from its data PVC (read-only) and targets that same pod.
+    s3NodeId: ""
     directory: ".restore"
     latestFileName: "latest-values.yaml"
 
@@ -642,6 +647,8 @@ backup:
   location:
     azure:
       enabled: false
+      # Optional with credentialsSecret: read accountname from the existing Secret.
+      # Offline helm template requires an explicit accountName.
       accountName: ""  # name of the storage account
       # Choose one credential source. An existing Secret uses the same schema
       # as the chart-managed Secret: accountname and accountkey.

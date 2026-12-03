@@ -31,7 +31,7 @@ your normal configuration-management process.
 
 ## Configure an install from backup
 
-When `backup.restoreMetadata.enabled=true` (the default), PVC-backed backup
+When `backup.restoreMetadata.enabled=true` (opt-in), PVC-backed backup
 jobs write `.restore/latest-values.yaml` beside the backups. Copy and review
 that file before deleting the source installation:
 
@@ -274,3 +274,32 @@ existing-cluster recovery must use this order:
 
 The chart never deletes these PVCs automatically. Emptying ZooKeeper is an
 explicit destructive recovery operation and must remain under operator control.
+
+### Backup metadata compatibility
+
+Restore metadata generation is opt-in (`backup.restoreMetadata.enabled: true`).
+For PVC-backed backups it mounts the backup claim in the Job, so use storage
+that supports concurrent access (ReadWriteMany). Leave it disabled for existing
+ReadWriteOnce backup claims and supply restore values manually.
+Scheduled backups use `concurrencyPolicy: Forbid`; do not run manual backup Jobs
+concurrently with scheduled backups when maintaining `latest-values.yaml`.
+For S3 metadata, the Job automatically reads pod 0's `stardog.node-id` through
+a read-only data PVC mount and targets that exact pod through a dedicated
+backup-source Service. It runs on the same Kubernetes node to share the
+ReadWriteOnce volume, inheriting the source's node selector and tolerations.
+Keep `backup.restoreMetadata.s3NodeId` empty to use this default. No manual
+UUID lookup is needed, including when Stardog reports only a bucket/prefix.
+The source node must have capacity for the backup Job (300m CPU, 250Mi memory).
+
+The Job captures the UUID before backup and rechecks it before generating
+metadata. A missing, invalid, changed, or conflicting UUID is rejected rather
+than selecting an unrelated node from previous backups. An explicit
+`backup.restoreMetadata.s3NodeId` bypasses automatic discovery for installations
+where mounting the source claim is unsuitable; the operator then owns keeping
+that UUID correct for the source participating in the backup.
+
+
+Azure `accountName` takes precedence when set. If omitted, the chart reads
+`accountname` from the configured `credentialsSecret` in the release namespace.
+Secret lookup requires cluster access; for offline `helm template`, set
+`accountName` explicitly (or use a server-side dry run against the cluster).
