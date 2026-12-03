@@ -1,18 +1,25 @@
 {{- if and .Values.databaseBackup.enabled .Values.databaseBackup.cronjob.enabled }}
 {{- $cfg := .Values.databaseBackup }}
+{{- $provider := $cfg.location.provider }}
+{{- if not (has $provider (list "azure" "s3")) }}
+{{- fail "databaseBackup.location.provider must be azure or s3; GCP database backups are not implemented yet." }}
+{{- end }}
 {{- if .Values.cluster.enabled }}
 {{- $replication := regexFindAll `(?m)^[ \t]*pack\.backups\.replicated\.scheme[^\r\n]*` .Values.stardogProperties -1 }}
 {{- if gt (len $replication) 1 }}
-{{- fail "Azure database backups require an unambiguous pack.backups.replicated.scheme assignment in stardogProperties." }}
+{{- fail "Remote database backups require an unambiguous pack.backups.replicated.scheme assignment in stardogProperties." }}
 {{- end }}
 {{- if eq (len $replication) 1 }}
 {{- $assignment := first $replication }}
 {{- if not (regexMatch `^[ \t]*pack\.backups\.replicated\.scheme[ \t]*=[ \t]*[A-Za-z][A-Za-z0-9+.-]*[ \t]*$` $assignment) }}
-{{- fail "Azure database backups require an unambiguous pack.backups.replicated.scheme assignment in stardogProperties." }}
+{{- fail "Remote database backups require an unambiguous pack.backups.replicated.scheme assignment in stardogProperties." }}
 {{- end }}
 {{- $scheme := regexReplaceAll `^[^=]*=[ \t]*` $assignment "" | trim | lower }}
-{{- if has $scheme (list "http" "https") }}
+{{- if and (eq $provider "azure") (has $scheme (list "http" "https")) }}
 {{- fail "Azure database backups must execute on one node: pack.backups.replicated.scheme must not be http or https. Keep the default file scheme to preserve file-based server backup replication." }}
+{{- end }}
+{{- if and (eq $provider "s3") (eq $scheme "s3") }}
+{{- fail "S3 database backups must execute on one node: pack.backups.replicated.scheme must not be s3. Keep the default file scheme to preserve file-based server backup replication." }}
 {{- end }}
 {{- end }}
 {{- end }}
@@ -40,12 +47,10 @@
 {{- $trustSecret = include "stardog.sparqlTlsSecretName" . | trim }}
 {{- end }}
 {{- end }}
-{{- if ne $cfg.location.provider "azure" }}
-{{- fail "databaseBackup.location.provider must be azure; S3 and GCP database backups are not implemented yet." }}
-{{- end }}
 {{- $credentials := required "databaseBackup.credentialsSecret is required." $cfg.credentialsSecret }}
-{{- $destination := required "databaseBackup.location.azure.existingSecretName is required." $cfg.location.azure.existingSecretName }}
-{{- $destinationKey := required "databaseBackup.location.azure.existingSecretKey is required." $cfg.location.azure.existingSecretKey }}
+{{- $location := index $cfg.location $provider }}
+{{- $destination := required (printf "databaseBackup.location.%s.existingSecretName is required." $provider) $location.existingSecretName }}
+{{- $destinationKey := required (printf "databaseBackup.location.%s.existingSecretKey is required." $provider) $location.existingSecretKey }}
 {{- if or (not (kindIs "slice" $cfg.schedules)) (empty $cfg.schedules) }}
 {{- fail "databaseBackup.schedules must be a non-empty list." }}
 {{- end }}

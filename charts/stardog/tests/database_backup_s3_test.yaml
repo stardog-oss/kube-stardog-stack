@@ -1,0 +1,95 @@
+suite: S3 Database Backup CronJob
+templates:
+  - backup/database-job.yaml
+values:
+  - values/values-stardog.yaml
+set:
+  databaseBackup.enabled: true
+  databaseBackup.cronjob.enabled: true
+  databaseBackup.location.provider: s3
+  databaseBackup.credentialsSecret: database-backup-user
+  databaseBackup.location.s3.existingSecretName: s3-destination
+  global.__secretFixtures:
+    - metadata: {name: database-backup-user}
+    - metadata: {name: s3-destination}
+tests:
+  - it: selects the S3 destination without requiring Azure configuration
+    asserts:
+      - contains:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env
+          content:
+            name: BACKUP_PROVIDER
+            value: s3
+      - contains:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env
+          content:
+            name: BACKUP_URL
+            valueFrom:
+              secretKeyRef: {name: s3-destination, key: url}
+  - it: supports a custom Secret key and multiple schedules
+    set:
+      databaseBackup.location.s3.existingSecretKey: s3-url
+      databaseBackup.schedules:
+        - {name: daily, schedule: "0 1 * * *", databases: [db1]}
+        - {name: all, schedule: "0 3 * * 0", databases: []}
+    asserts:
+      - hasDocuments: {count: 2}
+      - contains:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env
+          content:
+            name: BACKUP_URL
+            valueFrom:
+              secretKeyRef: {name: s3-destination, key: s3-url}
+  - it: requires an S3 destination Secret
+    set:
+      databaseBackup.location.s3.existingSecretName: ""
+    asserts:
+      - failedTemplate:
+          errorMessage: databaseBackup.location.s3.existingSecretName is required.
+  - it: requires the S3 destination Secret key
+    set:
+      databaseBackup.location.s3.existingSecretKey: ""
+    asserts:
+      - failedTemplate:
+          errorMessage: databaseBackup.location.s3.existingSecretKey is required.
+  - it: validates the selected Secret exists
+    set:
+      databaseBackup.location.s3.existingSecretName: missing-destination
+    asserts:
+      - failedTemplate:
+          errorMessage: "Secret NAMESPACE/missing-destination not found. Please create it or choose an existing secret."
+  - it: allows cluster backups with default file replication
+    set:
+      cluster.enabled: true
+      cluster.zookeeperService: zk:2181
+    asserts:
+      - hasDocuments: {count: 1}
+  - it: rejects replicated S3 writes
+    set:
+      cluster.enabled: true
+      cluster.zookeeperService: zk:2181
+      stardogProperties: pack.backups.replicated.scheme=S3
+    asserts:
+      - failedTemplate:
+          errorMessage: "S3 database backups must execute on one node: pack.backups.replicated.scheme must not be s3. Keep the default file scheme to preserve file-based server backup replication."
+  - it: does not reject an Azure-only replication scheme for an S3 destination
+    set:
+      cluster.enabled: true
+      cluster.zookeeperService: zk:2181
+      stardogProperties: pack.backups.replicated.scheme=https
+    asserts:
+      - hasDocuments: {count: 1}
+  - it: retains required TLS and certificate trust for the S3 client Job
+    set:
+      tls.sparql.enabled: true
+      tls.sparql.required: true
+      tls.sparql.secretName: server-tls
+    asserts:
+      - contains:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env
+          content:
+            name: STARDOG_HOST
+            value: https://stardog-RELEASE-NAME.NAMESPACE.svc.cluster.local:5821
+      - equal:
+          path: spec.jobTemplate.spec.template.spec.initContainers[0].name
+          value: backup-trust

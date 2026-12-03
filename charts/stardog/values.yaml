@@ -563,9 +563,12 @@ databaseBackup:
   serverUrl: "" # Optional endpoint matching the server certificate SANs; HTTPS required when TLS is required.
   credentialsSecret: "" # Existing Secret with Stardog username and password keys.
   location:
-    provider: azure # Currently supported: azure. S3 and GCP are planned separately.
+    provider: azure # azure | s3. GCP is planned separately.
     azure:
       existingSecretName: "" # Existing Secret containing the full URL, including the SAS token.
+      existingSecretKey: url
+    s3:
+      existingSecretName: "" # Full s3:// URL with region and encoded key pair, or no keys for server IAM role.
       existingSecretKey: url
   schedules:
     - name: daily # Unique lowercase DNS label, at most 20 characters.

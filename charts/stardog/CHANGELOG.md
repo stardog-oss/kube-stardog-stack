@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- SAT-913: add S3 database backups using the shared schedules and runner, Secret-backed URLs with encoded key pairs or server instance-role authentication, S3-compatible endpoint validation, and S3 replication guards. Preserve Azure database and existing server backups.
 - Preserve default file-based server-backup replication while rejecting HTTP/HTTPS replication for Azure database backups; reject duplicate databases per schedule, and honor required SPARQL TLS with SSL Service exposure and verified JVM certificate trust in backup pods.
 - SAT-715: add independent Azure Blob URL database backups under `databaseBackup.*`, with multiple schedules, per-schedule database lists or discovery, existing Secret credentials, and a shared runner for future S3/GCP support. Preserve existing server backups and Azure CSI resources.
 - Give each database backup pod its own destination prefix so repeated Azure backups and retries do not collide with existing blobs. Validate Azure backup and restore against Stardog 12.2.0 in the serge sandbox.
