@@ -1,0 +1,357 @@
+suite: Database Backup CronJob
+templates:
+  - backup/database-job.yaml
+values:
+  - values/values-stardog.yaml
+set:
+  databaseBackup.enabled: true
+  databaseBackup.cronjob.enabled: true
+  databaseBackup.credentialsSecret: database-backup-user
+  databaseBackup.location.azure.existingSecretName: azure-destination
+  global.__secretFixtures:
+    - metadata:
+        name: database-backup-user
+    - metadata:
+        name: azure-destination
+tests:
+  - it: rejects repeated database names within one schedule
+    set:
+      databaseBackup.schedules:
+        - {name: daily, schedule: "0 1 * * *", databases: [db1, db1]}
+    asserts:
+      - failedTemplate:
+          errorMessage: databaseBackup.schedules must not contain duplicate database names within a schedule.
+  - it: allows cluster database backups with default file replication
+    set:
+      cluster.enabled: true
+      cluster.zookeeperService: zk:2181
+    asserts:
+      - hasDocuments:
+          count: 1
+  - it: allows explicit file replication for server backups
+    set:
+      cluster.enabled: true
+      cluster.zookeeperService: zk:2181
+      stardogProperties: "pack.backups.replicated.scheme=file"
+    asserts:
+      - hasDocuments:
+          count: 1
+  - it: rejects replication of HTTPS Azure backup URLs
+    set:
+      cluster.enabled: true
+      cluster.zookeeperService: zk:2181
+      stardogProperties: "pack.backups.replicated.scheme=https"
+    asserts:
+      - failedTemplate:
+          errorMessage: "Azure database backups must execute on one node: pack.backups.replicated.scheme must not be http or https. Keep the default file scheme to preserve file-based server backup replication."
+  - it: rejects HTTP replication regardless of case
+    set:
+      cluster.enabled: true
+      cluster.zookeeperService: zk:2181
+      stardogProperties: "pack.backups.replicated.scheme = HTTP"
+    asserts:
+      - failedTemplate:
+          errorMessage: "Azure database backups must execute on one node: pack.backups.replicated.scheme must not be http or https. Keep the default file scheme to preserve file-based server backup replication."
+  - it: rejects ambiguous replication overrides
+    set:
+      cluster.enabled: true
+      cluster.zookeeperService: zk:2181
+      stardogProperties: |
+        pack.backups.replicated.scheme=file
+        pack.backups.replicated.scheme=https
+    asserts:
+      - failedTemplate:
+          errorMessage: Azure database backups require an unambiguous pack.backups.replicated.scheme assignment in stardogProperties.
+  - it: ignores commented replication settings and keeps the default
+    set:
+      cluster.enabled: true
+      cluster.zookeeperService: zk:2181
+      stardogProperties: "# pack.backups.replicated.scheme=https"
+    asserts:
+      - hasDocuments:
+          count: 1
+  - it: allows explicitly disabled replication without changing server properties
+    set:
+      cluster.enabled: true
+      cluster.zookeeperService: zk:2181
+      stardogProperties: "  pack.backups.replicated.scheme = none  "
+    asserts:
+      - hasDocuments:
+          count: 1
+  - it: uses HTTPS and the SSL port when TLS is required
+    set:
+      tls.sparql.enabled: true
+      tls.sparql.required: true
+      tls.sparql.secretName: server-tls
+      ports.serverssl: 8443
+    asserts:
+      - contains:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env
+          content:
+            name: STARDOG_HOST
+            value: https://stardog-RELEASE-NAME.NAMESPACE.svc.cluster.local:8443
+      - equal:
+          path: spec.jobTemplate.spec.template.spec.initContainers[0].name
+          value: backup-trust
+      - equal:
+          path: spec.jobTemplate.spec.template.spec.volumes[2].secret
+          value:
+            secretName: server-tls
+            items:
+              - {key: tls.crt, path: ca.pem}
+      - contains:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env
+          content:
+            name: JAVA_TOOL_OPTIONS
+            value: -Djavax.net.ssl.trustStore=/etc/stardog-backup-trust/trust.p12 -Djavax.net.ssl.trustStoreType=PKCS12 -Djavax.net.ssl.trustStorePassword=changeit
+  - it: uses the configured custom CA instead of mounting the server private key
+    set:
+      tls.sparql.enabled: true
+      tls.sparql.required: true
+      tls.sparql.secretName: server-tls
+      tls.truststore.enabled: true
+      tls.truststore.caSecretName: private-ca
+      tls.truststore.caSecretKey: root.pem
+    asserts:
+      - equal:
+          path: spec.jobTemplate.spec.template.spec.volumes[2].secret
+          value:
+            secretName: private-ca
+            items:
+              - {key: root.pem, path: ca.pem}
+  - it: permits a certificate-matching HTTPS endpoint and JVM default public roots
+    set:
+      tls.sparql.enabled: true
+      tls.sparql.required: true
+      databaseBackup.serverUrl: https://sparql.example.com:443
+    asserts:
+      - contains:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env
+          content:
+            name: STARDOG_HOST
+            value: https://sparql.example.com:443
+      - notExists:
+          path: spec.jobTemplate.spec.template.spec.initContainers
+  - it: rejects a plaintext override when TLS is required
+    set:
+      tls.sparql.enabled: true
+      tls.sparql.required: true
+      databaseBackup.serverUrl: http://sparql.example.com:5820
+    asserts:
+      - failedTemplate:
+          errorMessage: databaseBackup.serverUrl must use https:// when tls.sparql.required=true.
+  - it: does not render jobs when cronjob is disabled even with backups enabled
+    set:
+      databaseBackup.cronjob.enabled: false
+      databaseBackup.credentialsSecret: ""
+      databaseBackup.location.azure.existingSecretName: ""
+    asserts:
+      - hasDocuments:
+          count: 0
+  - it: creates independent schedules for selected databases and all databases
+    set:
+      databaseBackup.schedules:
+        - name: daily
+          schedule: "0 1 * * *"
+          databases: [database1]
+        - name: alternate-dates
+          schedule: "0 2 */2 * *"
+          databases: [database2]
+        - name: weekly-all
+          schedule: "0 3 * * 0"
+          databases: []
+    asserts:
+      - hasDocuments:
+          count: 3
+      - documentIndex: 0
+        equal:
+          path: metadata.name
+          value: RELEASE-NAME-stardog-db-daily
+      - documentIndex: 1
+        equal:
+          path: spec.schedule
+          value: "0 2 */2 * *"
+      - documentIndex: 1
+        contains:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env
+          content:
+            name: BACKUP_DATABASES
+            value: database2
+      - documentIndex: 2
+        contains:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env
+          content:
+            name: BACKUP_DATABASES
+            value: ""
+  - it: rejects duplicate schedule names
+    set:
+      databaseBackup.schedules:
+        - {name: daily, schedule: "0 1 * * *", databases: []}
+        - {name: daily, schedule: "0 2 * * *", databases: [db1]}
+    asserts:
+      - failedTemplate:
+          errorMessage: databaseBackup.schedules names must be unique.
+  - it: rejects an empty schedule list
+    set:
+      databaseBackup.schedules: []
+    asserts:
+      - failedTemplate:
+          errorMessage: databaseBackup.schedules must be a non-empty list.
+  - it: requires an explicit database selection to prevent accidental full backups
+    set:
+      databaseBackup.schedules:
+        - {name: daily, schedule: "0 1 * * *"}
+    asserts:
+      - failedTemplate:
+          errorMessage: "Each databaseBackup.schedules entry requires databases: [] or a list of database names."
+  - it: rejects names that cannot identify a CronJob
+    set:
+      databaseBackup.schedules:
+        - {name: Invalid_Name, schedule: "0 1 * * *", databases: []}
+    asserts:
+      - failedTemplate:
+          errorMessage: Each databaseBackup.schedules name must be a lowercase DNS label of at most 20 characters.
+  - it: is disabled by default
+    set:
+      databaseBackup.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0
+  - it: runs independently of server backups and injects only Secret references
+    asserts:
+      - isKind:
+          of: CronJob
+      - equal:
+          path: spec.concurrencyPolicy
+          value: Forbid
+      - contains:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env
+          content:
+            name: BACKUP_RUN_ID
+            valueFrom:
+              fieldRef:
+                fieldPath: metadata.name
+      - contains:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env
+          content:
+            name: BACKUP_URL
+            valueFrom:
+              secretKeyRef:
+                name: azure-destination
+                key: url
+      - contains:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env
+          content:
+            name: STARDOG_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                name: database-backup-user
+                key: password
+      - contains:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env
+          content:
+            name: BACKUP_DATABASES
+            value: ""
+  - it: supports a configured list, secret key, cluster domain and schedule
+    set:
+      databaseBackup.schedules:
+        - name: selected
+          schedule: "0 4 * * *"
+          databases: [db1, db2]
+      databaseBackup.location.azure.existingSecretKey: backup-url
+      databaseBackup.cronjob.timeZone: America/Toronto
+      databaseBackup.cronjob.suspend: true
+      clusterDomain: example.internal
+    asserts:
+      - equal:
+          path: spec.schedule
+          value: "0 4 * * *"
+      - equal:
+          path: spec.timeZone
+          value: America/Toronto
+      - equal:
+          path: spec.suspend
+          value: true
+      - contains:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env
+          content:
+            name: BACKUP_DATABASES
+            value: "db1\ndb2"
+      - contains:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env
+          content:
+            name: STARDOG_HOST
+            value: http://stardog-RELEASE-NAME.NAMESPACE.svc.example.internal:5820
+      - contains:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env
+          content:
+            name: BACKUP_URL
+            valueFrom:
+              secretKeyRef:
+                name: azure-destination
+                key: backup-url
+  - it: renders both explicit and generated image pull secrets
+    set:
+      image.pullSecrets: [{name: explicit-secret}]
+      image.username: image-user
+      image.password: image-password
+    asserts:
+      - equal:
+          path: spec.jobTemplate.spec.template.spec.imagePullSecrets
+          value:
+            - name: explicit-secret
+            - name: RELEASE-NAME-image-pull-secret
+  - it: rejects providers reserved for future tickets
+    set:
+      databaseBackup.location.provider: s3
+    asserts:
+      - failedTemplate:
+          errorMessage: "databaseBackup.location.provider must be azure; S3 and GCP database backups are not implemented yet."
+  - it: requires Stardog credentials
+    set:
+      databaseBackup.credentialsSecret: ""
+    asserts:
+      - failedTemplate:
+          errorMessage: databaseBackup.credentialsSecret is required.
+  - it: requires a destination secret
+    set:
+      databaseBackup.location.azure.existingSecretName: ""
+    asserts:
+      - failedTemplate:
+          errorMessage: databaseBackup.location.azure.existingSecretName is required.
+  - it: requires a destination secret key
+    set:
+      databaseBackup.location.azure.existingSecretKey: ""
+    asserts:
+      - failedTemplate:
+          errorMessage: databaseBackup.location.azure.existingSecretKey is required.
+  - it: rejects invalid database names
+    set:
+      databaseBackup.schedules:
+        - name: invalid
+          schedule: "0 1 * * *"
+          databases: ["db1; echo injected"]
+    asserts:
+      - failedTemplate:
+          errorMessage: databaseBackup.schedules contains an invalid database name.
+  - it: requires databases to be a list
+    set:
+      databaseBackup.schedules:
+        - name: invalid
+          schedule: "0 1 * * *"
+          databases: db1
+    asserts:
+      - failedTemplate:
+          errorMessage: "Each databaseBackup.schedules entry requires databases: [] or a list of database names."
+  - it: checks destination secret existence
+    set:
+      databaseBackup.location.azure.existingSecretName: missing-destination
+    asserts:
+      - failedTemplate:
+          errorMessage: "Secret NAMESPACE/missing-destination not found. Please create it or choose an existing secret."
+  - it: checks Stardog credential secret existence
+    set:
+      databaseBackup.credentialsSecret: missing-user
+    asserts:
+      - failedTemplate:
+          errorMessage: "Secret NAMESPACE/missing-user not found. Please create it or choose an existing secret."

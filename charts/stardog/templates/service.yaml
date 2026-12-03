@@ -15,6 +15,11 @@ spec:
   ports:
     - port: {{ .Values.ports.server }}
       name: server
+    {{- if and (eq (include "stardog.sparqlTlsEnabled" .) "true") (ne (toString .Values.ports.serverssl) (toString .Values.ports.server)) }}
+    - port: {{ .Values.ports.serverssl }}
+      targetPort: {{ .Values.ports.serverssl }}
+      name: serverssl
+    {{- end }}
     {{- if eq (include "stardog.effectiveBiEnabled" .) "true" }}
     - port: {{ .Values.ports.sql }}
       name: sql

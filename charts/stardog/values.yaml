@@ -557,6 +557,26 @@ gateway:
       mode: Passthrough
       secretName: ""     # Required when tls.enabled=true
 
+# Individual database backups, independent of the server backup configuration below.
+databaseBackup:
+  enabled: false
+  serverUrl: "" # Optional endpoint matching the server certificate SANs; HTTPS required when TLS is required.
+  credentialsSecret: "" # Existing Secret with Stardog username and password keys.
+  location:
+    provider: azure # Currently supported: azure. S3 and GCP are planned separately.
+    azure:
+      existingSecretName: "" # Existing Secret containing the full URL, including the SAS token.
+      existingSecretKey: url
+  schedules:
+    - name: daily # Unique lowercase DNS label, at most 20 characters.
+      schedule: "0 1 * * *"
+      databases: [] # Empty means every visible database, discovered on each run.
+  cronjob: # Shared settings for all schedules.
+    enabled: false # Enable the CronJobs, matching backup.cronjob.enabled.
+    timeZone: "" # Kubernetes spec.timeZone; leave empty to use the controller's time zone.
+    suspend: false
+    ttlSecondsAfterFinished: 86400
+
 backup:
   enabled: false
 

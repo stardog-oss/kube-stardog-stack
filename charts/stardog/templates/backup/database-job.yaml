@@ -1,0 +1,223 @@
+{{- if and .Values.databaseBackup.enabled .Values.databaseBackup.cronjob.enabled }}
+{{- $cfg := .Values.databaseBackup }}
+{{- if .Values.cluster.enabled }}
+{{- $replication := regexFindAll `(?m)^[ \t]*pack\.backups\.replicated\.scheme[^\r\n]*` .Values.stardogProperties -1 }}
+{{- if gt (len $replication) 1 }}
+{{- fail "Azure database backups require an unambiguous pack.backups.replicated.scheme assignment in stardogProperties." }}
+{{- end }}
+{{- if eq (len $replication) 1 }}
+{{- $assignment := first $replication }}
+{{- if not (regexMatch `^[ \t]*pack\.backups\.replicated\.scheme[ \t]*=[ \t]*[A-Za-z][A-Za-z0-9+.-]*[ \t]*$` $assignment) }}
+{{- fail "Azure database backups require an unambiguous pack.backups.replicated.scheme assignment in stardogProperties." }}
+{{- end }}
+{{- $scheme := regexReplaceAll `^[^=]*=[ \t]*` $assignment "" | trim | lower }}
+{{- if has $scheme (list "http" "https") }}
+{{- fail "Azure database backups must execute on one node: pack.backups.replicated.scheme must not be http or https. Keep the default file scheme to preserve file-based server backup replication." }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- $tlsRequired := eq (include "stardog.sparqlTlsRequired" .) "true" }}
+{{- if and $tlsRequired (ne (include "stardog.sparqlTlsEnabled" .) "true") }}
+{{- fail "tls.sparql.required=true requires tls.sparql.enabled=true." }}
+{{- end }}
+{{- $endpoint := printf "http://%s.%s.svc.%s:%v" (include "sdcommon.fullname" .) .Release.Namespace .Values.clusterDomain .Values.ports.server }}
+{{- if $tlsRequired }}
+{{- $endpoint = printf "https://%s.%s.svc.%s:%v" (include "sdcommon.fullname" .) .Release.Namespace .Values.clusterDomain .Values.ports.serverssl }}
+{{- end }}
+{{- if $cfg.serverUrl }}
+{{- $endpoint = $cfg.serverUrl }}
+{{- if and $tlsRequired (not (hasPrefix "https://" $endpoint)) }}
+{{- fail "databaseBackup.serverUrl must use https:// when tls.sparql.required=true." }}
+{{- end }}
+{{- end }}
+{{- $trustSecret := "" }}
+{{- $trustKey := "tls.crt" }}
+{{- if hasPrefix "https://" $endpoint }}
+{{- if and .Values.tls.truststore.enabled .Values.tls.truststore.caSecretName }}
+{{- $trustSecret = .Values.tls.truststore.caSecretName }}
+{{- $trustKey = .Values.tls.truststore.caSecretKey }}
+{{- else }}
+{{- $trustSecret = include "stardog.sparqlTlsSecretName" . | trim }}
+{{- end }}
+{{- end }}
+{{- if ne $cfg.location.provider "azure" }}
+{{- fail "databaseBackup.location.provider must be azure; S3 and GCP database backups are not implemented yet." }}
+{{- end }}
+{{- $credentials := required "databaseBackup.credentialsSecret is required." $cfg.credentialsSecret }}
+{{- $destination := required "databaseBackup.location.azure.existingSecretName is required." $cfg.location.azure.existingSecretName }}
+{{- $destinationKey := required "databaseBackup.location.azure.existingSecretKey is required." $cfg.location.azure.existingSecretKey }}
+{{- if or (not (kindIs "slice" $cfg.schedules)) (empty $cfg.schedules) }}
+{{- fail "databaseBackup.schedules must be a non-empty list." }}
+{{- end }}
+{{- $names := dict }}
+{{- range $cfg.schedules }}
+{{- if not (kindIs "map" .) }}
+{{- fail "Each databaseBackup.schedules entry must be a map." }}
+{{- end }}
+{{- $name := default "" .name | toString }}
+{{- if or (gt (len $name) 20) (not (regexMatch "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$" $name)) }}
+{{- fail "Each databaseBackup.schedules name must be a lowercase DNS label of at most 20 characters." }}
+{{- end }}
+{{- if hasKey $names $name }}
+{{- fail "databaseBackup.schedules names must be unique." }}
+{{- end }}
+{{- $_ := set $names $name true }}
+{{- $_ := required "Each databaseBackup.schedules entry requires a schedule." .schedule }}
+{{- if not (kindIs "slice" .databases) }}
+{{- fail "Each databaseBackup.schedules entry requires databases: [] or a list of database names." }}
+{{- end }}
+{{- $databases := dict }}
+{{- range .databases }}
+{{- if not (regexMatch "^[A-Za-z][A-Za-z0-9_-]*$" (toString .)) }}
+{{- fail "databaseBackup.schedules contains an invalid database name." }}
+{{- end }}
+{{- if hasKey $databases . }}
+{{- fail "databaseBackup.schedules must not contain duplicate database names within a schedule." }}
+{{- end }}
+{{- $_ := set $databases . true }}
+{{- end }}
+{{- end }}
+{{- include "sdcommon.ensureSecretExists" (dict "context" $ "name" $credentials "namespace" .Release.Namespace) }}
+{{- include "sdcommon.ensureSecretExists" (dict "context" $ "name" $destination "namespace" .Release.Namespace) }}
+{{- /* CronJob names must leave room for the controller's Job suffix. Hash long
+release names so different releases do not collide when their prefixes match. */}}
+{{- $jobPrefix := include "stardog.fullname" . }}
+{{- if gt (len $jobPrefix) 27 }}
+{{- $jobPrefix = printf "%s-%s" ($jobPrefix | trunc 18 | trimSuffix "-") ($jobPrefix | sha256sum | trunc 8) }}
+{{- end }}
+{{- range $schedule := $cfg.schedules }}
+{{- with $ }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ $jobPrefix }}-db-{{ $schedule.name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "sdcommon.labels.standard" . | nindent 4 }}
+spec:
+  schedule: {{ $schedule.schedule | quote }}
+  {{- with $cfg.cronjob.timeZone }}
+  timeZone: {{ . | quote }}
+  {{- end }}
+  suspend: {{ $cfg.cronjob.suspend }}
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      ttlSecondsAfterFinished: {{ $cfg.cronjob.ttlSecondsAfterFinished }}
+      backoffLimit: 3
+      template:
+        metadata:
+          labels:
+            {{- include "sdcommon.labels.standard" . | nindent 12 }}
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          {{- if $trustSecret }}
+          initContainers:
+            - name: backup-trust
+              image: {{ printf "%s/%s:%s" .Values.image.registry .Values.image.repository .Values.image.tag | quote }}
+              imagePullPolicy: {{ .Values.image.pullPolicy }}
+              securityContext:
+                {{- toYaml .Values.containerSecurityContext | nindent 16 }}
+              env:
+                - name: SOURCE_PASS
+                  value: {{ default "changeit" .Values.tls.truststore.sourcePass | quote }}
+              volumeMounts:
+                - name: backup-trust
+                  mountPath: /etc/stardog-backup-trust
+                - name: backup-ca
+                  mountPath: /etc/stardog-backup-ca
+                  readOnly: true
+                - name: tmp
+                  mountPath: /tmp
+              command:
+                - /bin/bash
+                - -c
+                - |
+                  {{- .Files.Get "files/database-backup-trust.sh" | nindent 18 }}
+          {{- end }}
+          containers:
+            - name: database-backup
+              image: {{ printf "%s/%s:%s" .Values.image.registry .Values.image.repository .Values.image.tag | quote }}
+              imagePullPolicy: {{ .Values.image.pullPolicy }}
+              securityContext:
+                {{- toYaml .Values.containerSecurityContext | nindent 16 }}
+              resources:
+                requests:
+                  memory: 250Mi
+                  cpu: 300m
+                limits:
+                  memory: 250Mi
+                  cpu: 300m
+              volumeMounts:
+                - name: tmp
+                  mountPath: /tmp
+                {{- if $trustSecret }}
+                - name: backup-trust
+                  mountPath: /etc/stardog-backup-trust
+                  readOnly: true
+                {{- end }}
+              env:
+                - name: STARDOG_HOST
+                  value: {{ $endpoint | quote }}
+                {{- if $trustSecret }}
+                - name: JAVA_TOOL_OPTIONS
+                  value: "-Djavax.net.ssl.trustStore=/etc/stardog-backup-trust/trust.p12 -Djavax.net.ssl.trustStoreType=PKCS12 -Djavax.net.ssl.trustStorePassword=changeit"
+                {{- end }}
+                - name: STARDOG_USERNAME
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ $credentials | quote }}
+                      key: username
+                - name: STARDOG_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ $credentials | quote }}
+                      key: password
+                - name: BACKUP_PROVIDER
+                  value: {{ $cfg.location.provider | quote }}
+                - name: BACKUP_URL
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ $destination | quote }}
+                      key: {{ $destinationKey | quote }}
+                - name: BACKUP_DATABASES
+                  value: {{ join "\n" $schedule.databases | quote }}
+                - name: BACKUP_RUN_ID
+                  valueFrom:
+                    fieldRef:
+                      fieldPath: metadata.name
+              command:
+                - /bin/bash
+                - -c
+                - |
+                  {{- .Files.Get "files/database-backup.sh" | nindent 18 }}
+          volumes:
+            - name: tmp
+              emptyDir: {}
+            {{- if $trustSecret }}
+            - name: backup-trust
+              emptyDir:
+                medium: Memory
+            - name: backup-ca
+              secret:
+                secretName: {{ $trustSecret | quote }}
+                items:
+                  - key: {{ $trustKey | quote }}
+                    path: ca.pem
+            {{- end }}
+          {{- if or .Values.image.pullSecrets (and .Values.image.username .Values.image.password) }}
+          imagePullSecrets:
+            {{- with .Values.image.pullSecrets }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+            {{- if and .Values.image.username .Values.image.password }}
+            - name: {{ .Release.Name }}-image-pull-secret
+            {{- end }}
+          {{- end }}
+{{- end }}
+{{- end }}
+{{- end }}

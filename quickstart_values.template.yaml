@@ -170,6 +170,33 @@ stardog:
   #     value: <TAINT_VALUE>
   #     effect: NoSchedule
 
+  # Optional database backups to an Azure Blob URL, independent of CSI server backups.
+  # Create the Stardog user and both Secrets first; see charts/stardog/BACKUP.md section 4.
+  # databaseBackup:
+  #   enabled: true
+  #   # HA uses one node for Azure backups with the default file replication scheme.
+  #   # Optional HTTPS endpoint if the certificate does not cover the internal Service DNS:
+  #   # serverUrl: https://sparql.example.com:443
+  #   credentialsSecret: database-backup-user # username and password keys
+  #   location:
+  #     provider: azure
+  #     azure:
+  #       existingSecretName: azure-database-backup # full URL with SAS token
+  #       existingSecretKey: url
+  #   cronjob:
+  #     enabled: true
+  #     timeZone: America/Toronto
+  #   schedules:
+  #     - name: database1-daily
+  #       schedule: "0 1 * * *"
+  #       databases: [database1]
+  #     - name: database2-alternate
+  #       schedule: "0 2 */2 * *" # Alternating calendar dates, not a strict 48-hour interval.
+  #       databases: [database2]
+  #     - name: weekly-all
+  #       schedule: "0 3 * * 0"
+  #       databases: [] # Discover all visible databases at runtime.
+
   jwtConfig:
     # Enable when integrating with an identity provider.
     enabled: false

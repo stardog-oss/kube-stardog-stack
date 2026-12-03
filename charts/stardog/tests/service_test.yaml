@@ -2,6 +2,22 @@ suite: Validate Services
 templates:
 - service.yaml
 tests:
+- it: exposes the TLS listener alongside the plaintext port
+  values:
+    - values/values-stardog.yaml
+  set:
+    tls.sparql.enabled: true
+    ports.serverssl: 8443
+  documentSelector:
+    path: metadata.name
+    value: stardog-RELEASE-NAME
+  asserts:
+    - contains:
+        path: spec.ports
+        content:
+          name: serverssl
+          port: 8443
+          targetPort: 8443
 # Test for Stardog Service
 - it: should create a Stardog service when Stardog is enabled
   values:
