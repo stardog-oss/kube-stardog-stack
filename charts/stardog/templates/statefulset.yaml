@@ -83,7 +83,7 @@ spec:
               topologyKey: topology.kubernetes.io/zone
       {{- end }}
       initContainers:
-      {{- if .Values.restore.enabled }}
+      {{- if (eq (include "stardog.restoreEnabled" .) "true") }}
       - name: restore-stardog
         imagePullPolicy: {{ .Values.image.pullPolicy }}
         image: "{{ .Values.image.registry }}/{{ .Values.image.repository }}:{{ .Values.image.tag }}"
@@ -274,7 +274,7 @@ spec:
           readOnly: true
         {{- end }}
         {{- end }}
-        {{- if and .Values.backup.enabled (not .Values.restore.enabled) }}
+        {{- if and .Values.backup.enabled (not (eq (include "stardog.restoreEnabled" .) "true")) }}
         {{- if or .Values.backup.location.azure.enabled .Values.backup.location.persistentVolume.enabled }}
         - name: {{ include "sdcommon.fullname" . }}-backup
           mountPath: /var/opt/stardog/backups
@@ -480,7 +480,7 @@ spec:
       {{- end }}
       volumes:
 {{ include "sdcommon.stardogBaseVolumes" (dict "fullname" (include "sdcommon.fullname" .) "tmpDirLocal" $tmpDirLocal) | indent 6 }}
-      {{- if .Values.restore.enabled }}
+      {{- if (eq (include "stardog.restoreEnabled" .) "true") }}
       {{- if or (eq .Values.restore.source.type "persistentVolume") (eq .Values.restore.source.type "azure") }}
       - name: restore-source
         persistentVolumeClaim:
@@ -547,7 +547,7 @@ spec:
             - key: jwt.yaml
               path: jwt.yaml
       {{- end }}
-      {{- if and .Values.backup.enabled (not .Values.restore.enabled) }}
+      {{- if and .Values.backup.enabled (not (eq (include "stardog.restoreEnabled" .) "true")) }}
       {{- if .Values.backup.location.persistentVolume.enabled }}
       - name: {{ include "stardog.fullname" . }}-backup
         persistentVolumeClaim:

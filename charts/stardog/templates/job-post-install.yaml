@@ -20,7 +20,7 @@ spec:
       securityContext:
         {{- toYaml .Values.securityContext | nindent 8 }}
       restartPolicy: Never
-      {{- if and .Values.backup.enabled .Values.backup.credentialsSecret }}
+      {{- if and .Values.backup.enabled (ne (include "stardog.restoreEnabled" .) "true") .Values.backup.credentialsSecret }}
       {{- include "sdcommon.ensureSecretExists" (dict "context" $ "name" .Values.backup.credentialsSecret "namespace" .Release.Namespace) }}
       {{- end }}
       {{- if .Values.admin.existingSecretName }}
@@ -44,7 +44,7 @@ spec:
             memory: 250Mi
             cpu: 300m
         env:
-        {{- if .Values.backup.enabled }}
+        {{- if and .Values.backup.enabled (ne (include "stardog.restoreEnabled" .) "true") }}
         - name: BACKUP_USERNAME
           valueFrom:
             secretKeyRef:
@@ -69,7 +69,7 @@ spec:
           { set +x; } 2>/dev/null
           set -e
           {{ .Files.Get "files/utils.sh" | indent 10 }}
-          {{- if .Values.restore.enabled }}
+          {{- if (eq (include "stardog.restoreEnabled" .) "true") }}
           echo "Restore mode is enabled; skipping post-install initialization. Reconcile restored credentials after validation."
           {{- else }}
           wait_for_start ${HOST} ${PORT} ${PROTOCOL} || exit 1
@@ -79,7 +79,7 @@ spec:
           echo "Replica cluster: skipping admin password change and backup user setup"
           {{- else }}
           change_pw ${HOST} ${PORT} ${PROTOCOL} || exit 1
-          {{- if .Values.backup.enabled }}
+          {{- if and .Values.backup.enabled (ne (include "stardog.restoreEnabled" .) "true") }}
           backup_credentials "${PROTOCOL}://${HOST}:${PORT}" "${BACKUP_USERNAME}" "${BACKUP_PASSWORD}" || exit 1
           {{- end }}
           {{- end }}

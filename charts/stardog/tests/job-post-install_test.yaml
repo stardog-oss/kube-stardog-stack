@@ -150,3 +150,27 @@ tests:
     - notMatchRegex:
         path: spec.template.spec.containers[0].command[2]
         pattern: "change_pw.*HOST"
+
+- it: restores without requiring the unavailable backup credential Secret
+  values:
+    - values/values-stardog.yaml
+  set:
+    image.tag: 12.2.1
+    backup.enabled: true
+    backup.credentialsSecret: unavailable-during-recovery
+    restore:
+      enabled: true
+      id: recovery-test
+      source:
+        existingClaim: backup-pvc
+        path: backups
+        backupId: "7"
+      safety:
+        confirmEmptyVolumes: true
+  asserts:
+    - equal:
+        path: spec.template.spec.containers[0].env[0].name
+        value: PORT
+    - notMatchRegex:
+        path: spec.template.spec.containers[0].command[2]
+        pattern: 'backup_credentials.*BACKUP_USERNAME'

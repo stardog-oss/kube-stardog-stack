@@ -1,3 +1,12 @@
+{{/* Use one boolean interpretation for validation and all restore resources. */}}
+{{- define "stardog.restoreEnabled" -}}
+{{- eq (toString (default false .Values.restore.enabled)) "true" -}}
+{{- end -}}
+
+{{- define "stardog.restoreAzurePVName" -}}
+{{- printf "%s-%s-restore-azure-pv" (include "sdcommon.fullname" .) .Release.Namespace -}}
+{{- end -}}
+
 {{- define "stardog.chart" -}}
 {{- printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" -}}
 {{- end -}}
@@ -9,6 +18,7 @@ backup.location.aws naming used by earlier deployment values.
 {{- define "stardog.backupS3Config" -}}
 {{- $s3 := .Values.backup.location.s3 -}}
 {{- $aws := .Values.backup.location.aws -}}
+{{- if and $s3.enabled $aws.enabled }}{{- fail "Enable only one of backup.location.s3 and backup.location.aws." -}}{{- end -}}
 {{- $config := dict
   "enabled" $s3.enabled
   "bucketName" $s3.bucketName
@@ -30,6 +40,41 @@ backup.location.aws naming used by earlier deployment values.
   -}}
 {{- end -}}
 {{- $config | toJson -}}
+{{- end -}}
+
+{{/* Prefer an explicit Azure account name, otherwise read the existing credentials Secret.
+Offline rendering must provide accountName because Helm lookup requires cluster access.
+*/}}
+{{- define "stardog.azureAccountName" -}}
+{{- $account := trim (default "" .azure.accountName) -}}
+{{- if eq $account "" -}}
+  {{- $name := trim (default "" .azure.credentialsSecret) -}}
+  {{- if eq $name "" -}}
+    {{- fail (printf "%s.accountName or %s.credentialsSecret is required." .path .path) -}}
+  {{- end -}}
+  {{- $ctx := .context -}}
+  {{- $secret := dict -}}
+  {{- $global := default (dict) $ctx.Values.global -}}
+  {{- if hasKey $global "__secretFixtures" -}}
+    {{- range $global.__secretFixtures -}}
+      {{- $meta := default (dict) .metadata -}}
+      {{- if and (eq (default "" $meta.name) $name) (eq (default $ctx.Release.Namespace $meta.namespace) $ctx.Release.Namespace) -}}
+        {{- $secret = . -}}
+      {{- end -}}
+    {{- end -}}
+  {{- else -}}
+    {{- $secret = default (dict) (lookup "v1" "Secret" $ctx.Release.Namespace $name) -}}
+  {{- end -}}
+  {{- if not $secret -}}
+    {{- fail (printf "Cannot resolve %s.accountName: Secret %s/%s not found. Create the Secret or set accountName explicitly for offline rendering." .path $ctx.Release.Namespace $name) -}}
+  {{- end -}}
+  {{- $data := default (dict) $secret.data -}}
+  {{- $account = trim (default "" (get $data "accountname") | b64dec) -}}
+  {{- if not (regexMatch "^[a-z0-9]{3,24}$" $account) -}}
+    {{- fail (printf "Secret %s/%s must contain data.accountname with a base64-encoded Azure storage account name (3-24 lowercase letters or digits)." $ctx.Release.Namespace $name) -}}
+  {{- end -}}
+{{- end -}}
+{{- $account -}}
 {{- end -}}
 
 {{/* Validate mutually exclusive external or plain backup storage credentials. */}}
@@ -415,7 +460,7 @@ pack.replicaCluster.promote.quiesce.timeout={{ $rc.promoteQuiesceTimeout }}
 
 {{- define "stardog.validateRestoreConfig" -}}
 {{- $restore := default (dict) .Values.restore -}}
-{{- $enabled := or (eq (index $restore "enabled") true) (eq (toString (index $restore "enabled")) "true") -}}
+{{- $enabled := eq (include "stardog.restoreEnabled" .) "true" -}}
 {{- if $enabled -}}
 {{- $source := default (dict) (index $restore "source") -}}
 {{- $safety := default (dict) (index $restore "safety") -}}
@@ -454,7 +499,7 @@ pack.replicaCluster.promote.quiesce.timeout={{ $rc.promoteQuiesceTimeout }}
   {{- if not (regexMatch `^[0-9a-fA-F-]{36}$` $nodeID) }}{{- fail "restore.source.nodeId must be a UUID." -}}{{- end -}}
 {{- else -}}
   {{- $azure := default (dict) (index $source "azure") -}}
-  {{- if eq (trim (default "" (index $azure "accountName"))) "" }}{{- fail "restore.source.azure.accountName is required for an Azure restore." -}}{{- end -}}
+  {{- $_ := include "stardog.azureAccountName" (dict "context" . "azure" $azure "path" "restore.source.azure") -}}
   {{- if eq (trim (default "" (index $azure "containerName"))) "" }}{{- fail "restore.source.azure.containerName is required for an Azure restore." -}}{{- end -}}
   {{- $azureSecret := trim (default "" (index $azure "credentialsSecret")) -}}
   {{- $azureKey := trim (default "" (index $azure "accountKey")) -}}
@@ -791,4 +836,10 @@ app.kubernetes.io/instance: {{ .Release.Name }}
   {{- $_ := set $payload "replicaRestartToken" (toString (default "" .Values.replicaCluster.restartToken)) -}}
 {{- end -}}
 {{- $payload | toJson | sha256sum -}}
+{{- end -}}
+
+{{/* Automatic S3 metadata identity discovery shares the source pod's data PVC read-only. */}}
+{{- define "stardog.autoBackupNodeId" -}}
+{{- $s3 := include "stardog.backupS3Config" . | fromJson -}}
+{{- and .Values.backup.enabled .Values.backup.cronjob.enabled .Values.backup.restoreMetadata.enabled $s3.enabled (eq (trim (default "" .Values.backup.restoreMetadata.s3NodeId)) "") (or (ne (include "stardog.replicaClusterEnabled" .) "true") .Values.replicaCluster.backup.allow) -}}
 {{- end -}}

@@ -55,4 +55,37 @@ tests:
     asserts:
       - equal:
           path: spec.volumeName
-          value: stardog-RELEASE-NAME-restore-azure-pv
+          value: stardog-RELEASE-NAME-NAMESPACE-restore-azure-pv
+
+  - it: resolves the restore account name from the existing Secret
+    set:
+      image.tag: 12.2.1
+      backup.enabled: false
+      global.__secretFixtures:
+        - metadata:
+            name: restore-azure-credentials
+          data:
+            accountname: c2VjcmV0YWNjb3VudA==
+      restore:
+        enabled: true
+        id: azure-backup-10
+        source:
+          type: azure
+          path: backups
+          backupId: "10"
+          azure:
+            accountName: ""
+            containerName: restore-container
+            credentialsSecret: restore-azure-credentials
+        safety:
+          confirmEmptyVolumes: true
+    documentSelector:
+      path: kind
+      value: PersistentVolume
+    asserts:
+      - equal:
+          path: spec.csi.volumeAttributes.storageAccount
+          value: secretaccount
+      - equal:
+          path: spec.csi.nodeStageSecretRef.name
+          value: restore-azure-credentials

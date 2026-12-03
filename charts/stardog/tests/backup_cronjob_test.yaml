@@ -1,4 +1,6 @@
 suite: Stardog Backup CronJob
+set:
+  backup.restoreMetadata.enabled: true
 templates:
   - backup/job.yaml
 
@@ -117,7 +119,7 @@ tests:
           pattern: 'type: azure'
       - matchRegex:
           path: spec.jobTemplate.spec.template.spec.containers[0].command[2]
-          pattern: 'credentialsSecret: RELEASE-NAME-restore-azure-secret'
+          pattern: 'credentialsSecret: "RELEASE-NAME-restore-azure-secret"'
       - matchRegex:
           path: spec.jobTemplate.spec.template.spec.containers[0].command[2]
           pattern: 'confirmEmptyVolumes: true'
@@ -161,7 +163,7 @@ tests:
           value: shared-backups
       - matchRegex:
           path: spec.jobTemplate.spec.template.spec.containers[0].command[2]
-          pattern: 'existingClaim: shared-backups'
+          pattern: 'existingClaim: "shared-backups"'
       - matchRegex:
           path: spec.jobTemplate.spec.template.spec.containers[0].command[2]
           pattern: 'Kubernetes PersistentVolumeClaim'
@@ -218,16 +220,16 @@ tests:
           pattern: 'RESTORE_NODE_ID='
       - matchRegex:
           path: spec.jobTemplate.spec.template.spec.containers[0].command[2]
-          pattern: 'meta/\$\{BACKUP_ID\}'
+          pattern: 'BACKUP_ABSOLUTE_PATH'
       - matchRegex:
           path: spec.jobTemplate.spec.template.spec.containers[0].command[2]
           pattern: 'type: s3'
       - matchRegex:
           path: spec.jobTemplate.spec.template.spec.containers[0].command[2]
-          pattern: 'nodeId: \$\{RESTORE_NODE_ID\}'
+          pattern: 'yaml_quote.*RESTORE_NODE_ID'
       - matchRegex:
           path: spec.jobTemplate.spec.template.spec.containers[0].command[2]
-          pattern: 'credentialsSecret: RELEASE-NAME-restore-s3-secret'
+          pattern: 'credentialsSecret: "RELEASE-NAME-restore-s3-secret"'
       - matchRegex:
           path: spec.jobTemplate.spec.template.spec.containers[0].command[2]
           pattern: 'latest-values.yaml'
@@ -283,7 +285,7 @@ tests:
             bucketName: secure-bucket
             bucketDir: backups
             region: us-east-1
-            credentialsSecret: aws-backup-storage
+            credentialsSecret: "aws-backup-storage"
       global:
         __secretFixtures:
           - metadata:
@@ -309,7 +311,7 @@ tests:
                 key: secretKey
       - matchRegex:
           path: spec.jobTemplate.spec.template.spec.containers[0].command[2]
-          pattern: 'credentialsSecret: aws-backup-storage'
+          pattern: 'credentialsSecret: "aws-backup-storage"'
 
   - it: writes the shared Azure Secret into generated restore values
     values:
@@ -323,7 +325,7 @@ tests:
           azure:
             enabled: true
             accountName: backupaccount
-            credentialsSecret: azure-shared-storage
+            credentialsSecret: "azure-shared-storage"
             containerName: backups
       global:
         __secretFixtures:
@@ -334,7 +336,7 @@ tests:
     asserts:
       - matchRegex:
           path: spec.jobTemplate.spec.template.spec.containers[0].command[2]
-          pattern: 'credentialsSecret: azure-shared-storage'
+          pattern: 'credentialsSecret: "azure-shared-storage"'
 
   - it: rejects an S3 Secret combined with plain credentials
     values:
@@ -343,7 +345,7 @@ tests:
       backup.enabled: true
       backup.cronjob.enabled: true
       backup.location.s3.enabled: true
-      backup.location.s3.credentialsSecret: aws-backup-storage
+      backup.location.s3.credentialsSecret: "aws-backup-storage"
       backup.location.s3.accessKey: accidental-plain-key
       backup.location.s3.secretKey: accidental-plain-secret
     asserts:
@@ -387,3 +389,62 @@ tests:
     asserts:
       - failedTemplate:
           errorMessage: "backup.cronjob requires exactly one storage backend: location.s3 (or legacy location.aws), location.azure, or location.persistentVolume"
+
+  - it: preserves RWO backup claims without metadata mounts when metadata is disabled
+    values:
+      - values/values-stardog.yaml
+    set:
+      backup.enabled: true
+      backup.cronjob.enabled: true
+      backup.restoreMetadata.enabled: false
+      backup.location.persistentVolume.enabled: true
+      backup.location.persistentVolume.customPersitentVolumeClaim: existing-rwo
+    asserts:
+      - notExists:
+          path: spec.jobTemplate.spec.template.spec.containers[0].volumeMounts
+      - notExists:
+          path: spec.jobTemplate.spec.template.spec.volumes
+      - equal:
+          path: spec.concurrencyPolicy
+          value: Forbid
+
+  - it: rejects simultaneous current and legacy S3 backends
+    set:
+      backup.enabled: true
+      backup.cronjob.enabled: true
+      backup.location.s3.enabled: true
+      backup.location.aws.enabled: true
+    asserts:
+      - failedTemplate:
+          errorMessage: "Enable only one of backup.location.s3 and backup.location.aws."
+
+  - it: passes an explicit source node UUID for S3 metadata
+    values:
+      - values/values-stardog.yaml
+    set:
+      backup.enabled: true
+      backup.cronjob.enabled: true
+      backup.restoreMetadata.s3NodeId: 881a39ca-cb9e-49eb-ba30-f99efac9ccf7
+      backup.location.s3.enabled: true
+      backup.location.s3.accessKey: test-access
+      backup.location.s3.secretKey: test-secret
+    asserts:
+      - contains:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env
+          content:
+            name: S3_SOURCE_NODE_ID
+            value: 881a39ca-cb9e-49eb-ba30-f99efac9ccf7
+
+  - it: rejects an invalid configured S3 source node UUID
+    values:
+      - values/values-stardog.yaml
+    set:
+      backup.enabled: true
+      backup.cronjob.enabled: true
+      backup.restoreMetadata.s3NodeId: not-a-uuid
+      backup.location.s3.enabled: true
+      backup.location.s3.accessKey: test-access
+      backup.location.s3.secretKey: test-secret
+    asserts:
+      - failedTemplate:
+          errorMessage: backup.restoreMetadata.s3NodeId must be the source Stardog node UUID.
