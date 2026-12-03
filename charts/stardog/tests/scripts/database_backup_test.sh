@@ -57,8 +57,8 @@ sys.exit(17 if args[-1] == os.environ.get('FAIL_DATABASE') else 0)
         result = subprocess.run(['bash', '-x', str(runner)], env=dict(base, **overrides),
                                 cwd=work, capture_output=True, text=True)
         assert result.returncode == expected, (result.returncode, result.stdout, result.stderr)
-        for secret in (password, url, 'SAS_SENTINEL'):
-            assert secret not in result.stdout + result.stderr, 'secret leaked into pod logs'
+        for secret in (password, overrides.get('BACKUP_URL', url), 'SAS_SENTINEL', 'ACCESS_SENTINEL', 'SECRET_SENTINEL'):
+            assert not secret or secret not in result.stdout + result.stderr, 'secret leaked into pod logs'
         assert not (work / 'EVALUATED').exists(), 'shell evaluated a credential'
         calls = [json.loads(line) for line in log.read_text().splitlines()]
         for args in calls:
@@ -66,7 +66,7 @@ sys.exit(17 if args[-1] == os.environ.get('FAIL_DATABASE') else 0)
             assert args[args.index('-p') + 1] == password
             assert args[2] == 'db', 'used server backup instead of database backup'
             if args[3] == 'backup':
-                path, query = url.split('?', 1)
+                path, query = overrides.get('BACKUP_URL', url).split('?', 1)
                 assert args[args.index('--to') + 1] == path + '/' + overrides.get('BACKUP_RUN_ID', 'test-run') + '?' + query
                 assert args[-2] == '--'
         return calls
@@ -90,6 +90,37 @@ sys.exit(17 if args[-1] == os.environ.get('FAIL_DATABASE') else 0)
                         'https://account/container?', 'https://account/container?sig=a b'):
         assert not run(expected=1, BACKUP_URL=invalid_url)
     assert not run(expected=1, BACKUP_PROVIDER='gcp')
+    # S3 uses the same runner for encoded credentials, IAM, custom endpoints and discovery.
+    s3_urls = [
+        's3:///bucket/path%20prefix?region=us-east-1&AWS_ACCESS_KEY_ID=ACCESS_SENTINEL&AWS_SECRET_ACCESS_KEY=SECRET_SENTINEL%2B%2F%3D%26',
+        's3:///bucket?region=us-east-1',
+        's3://minio.example:9000/bucket/prefix?region=us-east-1&AWS_ACCESS_KEY_ID=access&AWS_SECRET_ACCESS_KEY=secret',
+    ]
+    for destination in s3_urls:
+        calls = run(BACKUP_PROVIDER='s3', BACKUP_URL=destination)
+        assert len(calls) == 4, 'S3 did not discover and back up all visible databases'
+        calls = run(BACKUP_PROVIDER='s3', BACKUP_URL=destination, BACKUP_DATABASES='db2\ndb1')
+        assert [args[-1] for args in calls] == ['db2', 'db1']
+        calls = run(expected=1, BACKUP_PROVIDER='s3', BACKUP_URL=destination, FAIL_DATABASE='db1')
+        assert calls[-1][-1] == 'db2', 'S3 stopped after one failed backup'
+    for destination in (
+        'https://bucket/prefix?region=us-east-1',
+        's3://bucket/prefix?region=us-east-1',  # AWS bucket belongs in the path, not authority.
+        's3:///bucket/prefix',
+        's3:///bucket/prefix?region=',
+        's3:///bucket/prefix?region=us-east-1&region=us-east-2',
+        's3:///bucket/prefix?region=us-east-1&AWS_ACCESS_KEY_ID=access',
+        's3:///bucket/prefix?region=us-east-1&AWS_SECRET_ACCESS_KEY=secret',
+        's3:///bucket/prefix?region=us-east-1&AWS_ACCESS_KEY_ID=a&AWS_SECRET_ACCESS_KEY=',
+        's3:///bucket/prefix?region=us-east-1&AWS_ACCESS_KEY_ID=a&AWS_ACCESS_KEY_ID=b&AWS_SECRET_ACCESS_KEY=c',
+        's3:///bucket/prefix?region=us-east-1&AWS_SESSION_TOKEN=unsupported',
+        's3:///bucket/prefix?region=us-east-1#fragment',
+        's3:///bucket/path with space?region=us-east-1',
+        's3://host:0/bucket/prefix?region=us-east-1',
+        's3://host:65536/bucket/prefix?region=us-east-1',
+        's3://host:1234567890123456789012345/bucket/prefix?region=us-east-1',
+    ):
+        assert not run(expected=1, BACKUP_PROVIDER='s3', BACKUP_URL=destination), 'invalid S3 URL reached CLI'
 
     # Enabling database backups must not change the rendered CSI server-backup resources.
     args = ['helm', 'template', 'test', str(chart), '--set', 'global.skipSecretValidation=true',
@@ -98,20 +129,24 @@ sys.exit(17 if args[-1] == os.environ.get('FAIL_DATABASE') else 0)
             '--set', 'backup.location.azure.accountKey=key', '--set', 'backup.location.azure.containerName=container']
     extra = ['--set', 'databaseBackup.enabled=true', '--set', 'databaseBackup.cronjob.enabled=true', '--set', 'databaseBackup.credentialsSecret=db-user',
              '--set', 'databaseBackup.location.azure.existingSecretName=azure-url']
+    s3_extra = extra + ['--set', 'databaseBackup.location.provider=s3',
+                       '--set', 'databaseBackup.location.s3.existingSecretName=s3-url']
     for template in ('backup/job.yaml', 'backup/persistent-volume.yaml', 'backup/persistent-volume-claim.yaml',
                      'storage-class.yaml', 'statefulset.yaml'):
         before = subprocess.check_output(args + ['-s', 'templates/' + template], text=True)
-        after = subprocess.check_output(args + extra + ['-s', 'templates/' + template], text=True)
-        assert before == after, 'database backups changed CSI behaviour: ' + template
+        for provider_args in (extra, s3_extra):
+            after = subprocess.check_output(args + provider_args + ['-s', 'templates/' + template], text=True)
+            assert before == after, 'database backups changed CSI behaviour: ' + template
 
-    # Azure database backups must not require disabling file-based server backups.
+    # Remote database backups must not require disabling file-based server backups.
     for props in ('', 'pack.backups.replicated.scheme=file'):
         clustered = args + ['--set', 'cluster.enabled=true', '--set', 'cluster.zookeeperService=zk:2181',
                             '--set-string', 'stardogProperties=' + props]
         for template in ('configmap.yaml', 'statefulset.yaml', 'backup/job.yaml'):
             before = subprocess.check_output(clustered + ['-s', 'templates/' + template], text=True)
-            after = subprocess.check_output(clustered + extra + ['-s', 'templates/' + template], text=True)
-            assert before == after, 'database backups changed clustered server backups: ' + template
+            for provider_args in (extra, s3_extra):
+                after = subprocess.check_output(clustered + provider_args + ['-s', 'templates/' + template], text=True)
+                assert before == after, 'database backups changed clustered server backups: ' + template
 
     # Long release names must stay distinct and fit Kubernetes' CronJob name limit.
     names = []
