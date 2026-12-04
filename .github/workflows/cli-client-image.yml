@@ -1,0 +1,93 @@
+name: Build CLI client image archive
+# Build validation archives on PRs; no registry pushes or GitHub Release publication.
+on:
+  pull_request:
+    paths:
+      - images/stardog-cli/**
+      - tools/stardog-auth/**
+      - .github/workflows/cli-client-image.yml
+  push:
+    branches: [main]
+    paths:
+      - images/stardog-cli/**
+      - tools/stardog-auth/**
+      - .github/workflows/cli-client-image.yml
+  workflow_dispatch:
+    inputs:
+      cli_url:
+        description: Official HTTPS CLI ZIP URL (content is checksum-pinned)
+        required: false
+        type: string
+      cli_sha256:
+        description: Reviewed SHA-256 of the CLI ZIP
+        required: false
+        type: string
+      cli_version:
+        description: Exact CLI version, verified by both CLI executables
+        required: false
+        type: string
+      image_version:
+        description: Explicit client image release version
+        required: false
+        type: string
+      python_image:
+        description: Digest-pinned Python slim Bookworm image
+        required: false
+        type: string
+      java_image:
+        description: Digest-pinned compatible Temurin JRE image
+        required: false
+        type: string
+concurrency:
+  group: cli-client-image-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  build-amd64:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Resolve and validate pinned inputs
+        id: pins
+        env:
+          INPUT_CLI_URL: ${{ inputs.cli_url }}
+          INPUT_CLI_SHA256: ${{ inputs.cli_sha256 }}
+          INPUT_CLI_VERSION: ${{ inputs.cli_version }}
+          INPUT_IMAGE_VERSION: ${{ inputs.image_version }}
+          INPUT_PYTHON_IMAGE: ${{ inputs.python_image }}
+          INPUT_JAVA_IMAGE: ${{ inputs.java_image }}
+        run: python3 images/stardog-cli/resolve_inputs.py
+      - name: Run framework and archive checks
+        run: |
+          python3 -m unittest discover -s tools/stardog-auth/tests -v
+          python3 -m unittest discover -s images/stardog-cli/tests -v
+      - name: Download official CLI ZIP
+        env:
+          CLI_URL: ${{ steps.pins.outputs.cli_url }}
+        run: |
+          curl --proto '=https' --proto-redir '=https' --fail --silent --show-error --location \
+            --connect-timeout 15 --max-time 300 "$CLI_URL" --output "$RUNNER_TEMP/stardog-cli.zip"
+      - name: Build, test and export (no publication)
+        env:
+          CLI_SHA256: ${{ steps.pins.outputs.cli_sha256 }}
+          CLI_VERSION: ${{ steps.pins.outputs.cli_version }}
+          IMAGE_VERSION: ${{ steps.pins.outputs.image_version }}
+          PYTHON_IMAGE: ${{ steps.pins.outputs.python_image }}
+          JAVA_IMAGE: ${{ steps.pins.outputs.java_image }}
+        run: |
+          python3 images/stardog-cli/build.py \
+            --archive "$RUNNER_TEMP/stardog-cli.zip" --sha256 "$CLI_SHA256" \
+            --cli-version "$CLI_VERSION" --image-version "$IMAGE_VERSION" \
+            --runtime-image "$PYTHON_IMAGE" --java-image "$JAVA_IMAGE" \
+            --architecture amd64 --output "$RUNNER_TEMP/cli-image-artifacts"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.pins.outputs.artifact_name }}
+          path: ${{ runner.temp }}/cli-image-artifacts/
+          if-no-files-found: error
+          retention-days: 14
