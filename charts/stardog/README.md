@@ -45,7 +45,9 @@ helm -n "$NAMESPACE" upgrade "$RELEASE" ./stardog \
 
 Orphan-deleting only removes the StatefulSet controller object -- the running pods and PVCs are untouched, and the new StatefulSet adopts the existing pods (matching selector labels) without recreating them. Non-clustered installs (`cluster.enabled=false`) are unaffected and can upgrade normally with `helm upgrade`.
 
-For pod-level shell access and temporary Stardog safe startup, see [pod recovery](SAFE_MODE.md). Normal startup is unchanged unless recovery is explicitly requested.
+For pod-level shell access and temporary Stardog safe startup, see
+[troubleshooting: pod recovery](TROUBLESHOOTING.md#pod-recovery-with-shell-and-safe-modes).
+Normal startup is unchanged unless recovery is explicitly requested.
 
 Configuration Parameters
 ------------------------
@@ -390,60 +392,6 @@ The chart does not currently support:
 Troubleshooting
 ---------------
 
-For a Stardog pod that cannot start, see [pod recovery: shell and safe modes](SAFE_MODE.md). The guide explains how to edit one pod's ConfigMap entry, restart that pod, inspect it in Bash, and return to normal startup.
-
-Basic connectivity checks (profile-style examples):
-
-SPARQL over HTTPS:
-
-```bash
-curl -vk https://sparql.profile-01e.sd-testlab.com/admin/healthcheck
-```
-
-DNS resolution:
-
-```bash
-dig +short sparql.profile-01e.sd-testlab.com
-dig +short bi.profile-01e.sd-testlab.com
-```
-
-BI port reachability (TCP only):
-
-```bash
-nc -vz -G 5 bi.profile-01e.sd-testlab.com 5806
-```
-
-BI MySQL protocol with TLS (use a MySQL client):
-
-```bash
-HOST=bi.profile-01e.sd-testlab.com
-mysql --host="$HOST" --port=5806 --user=admin --password \
-  --ssl-mode=REQUIRED -e "status"
-```
-
-Port-forward sanity check:
-
-```bash
-kubectl -n stardog port-forward svc/stardog-sd-stack 5806:5806
-nc -vz -G 5 127.0.0.1 5806
-```
-
-If you are using Gateway TCPRoute for BI, confirm Gateway objects exist:
-
-```bash
-kubectl get gateway,tcproute,httproute -A
-```
-
-Keep the container alive after a crash (for log inspection):
-
-```yaml
-debug:
-  sleepOnFailureSeconds: 600
-```
-
-Enable Java SSL debug logging:
-
-```yaml
-debug:
-  javaSsl: true
-```
+See the [Stardog troubleshooting guide](TROUBLESHOOTING.md) for connectivity checks,
+diagnostic logging, shell access, safe-mode recovery and return to normal startup.
+The guide also links to replica cluster, Key Vault, Voicebox and Kubernetes diagnostics.

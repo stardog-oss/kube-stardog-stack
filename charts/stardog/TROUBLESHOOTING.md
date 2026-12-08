@@ -1,4 +1,83 @@
-# Troubleshoot a Stardog pod
+# Stardog troubleshooting
+
+Use this guide for Stardog connectivity checks, diagnostic logging, and recovery
+when a pod cannot start normally.
+
+- [Connectivity checks](#connectivity-checks)
+- [Debug logging and crash inspection](#debug-logging-and-crash-inspection)
+- [Pod recovery with shell and safe modes](#pod-recovery-with-shell-and-safe-modes)
+- [Related troubleshooting](#related-troubleshooting)
+
+## Connectivity checks
+
+The following examples use a sample deployment domain. Replace the hostnames,
+namespace and release names with those for your deployment.
+
+### SPARQL over HTTPS
+
+```bash
+curl -vk https://sparql.profile-01e.sd-testlab.com/admin/healthcheck
+```
+
+### DNS resolution
+
+```bash
+dig +short sparql.profile-01e.sd-testlab.com
+dig +short bi.profile-01e.sd-testlab.com
+```
+
+### BI port reachability
+
+```bash
+nc -vz -G 5 bi.profile-01e.sd-testlab.com 5806
+```
+
+### BI MySQL protocol with TLS
+
+```bash
+HOST=bi.profile-01e.sd-testlab.com
+mysql --host="$HOST" --port=5806 --user=admin --password \
+  --ssl-mode=REQUIRED -e "status"
+```
+
+### Port forwarding
+
+```bash
+kubectl -n stardog port-forward svc/stardog-sd-stack 5806:5806
+nc -vz -G 5 127.0.0.1 5806
+```
+
+### Gateway resources
+
+If you are using Gateway TCPRoute for BI, confirm Gateway objects exist:
+
+```bash
+kubectl get gateway,tcproute,httproute -A
+```
+
+## Debug logging and crash inspection
+
+### Inspect a crash
+
+```yaml
+debug:
+  sleepOnFailureSeconds: 600
+```
+
+### Java SSL diagnostics
+
+Enable Java SSL debug logging:
+
+```yaml
+debug:
+  javaSsl: true
+```
+
+For a pod that should stay available without starting Stardog, use
+[shell mode](#open-a-troubleshooting-shell). With the umbrella chart, nest the
+`debug` settings above under `stardog:`.
+
+## Pod recovery with shell and safe modes
 
 Edit the start-mode ConfigMap, then restart the affected pod. The container always
 runs the same startup wrapper; no custom image or workstation command is needed.
@@ -19,7 +98,7 @@ are authoritative. Safe mode does not guarantee recovery of corrupted or missing
 SST files. Preserve a storage snapshot before repairs and follow Stardog Support's
 instructions. Do not delete SST files, lock files or databases to force startup.
 
-## Select the pod and ConfigMap
+### Select the pod and ConfigMap
 
 Upgrade the chart once to install the wrapper. Newly deployed pods start normally.
 By default, the ConfigMap is named `<StatefulSet name>-start-mode`. Its name can be
@@ -74,7 +153,7 @@ This shows the requested mode. It becomes active after the pod restarts; the
 container log line `Recovery: mode=...` shows the mode read at startup. Kubernetes'
 `Running` status describes the container lifecycle, not the selected Stardog mode.
 
-## Open a troubleshooting shell
+### Open a troubleshooting shell
 
 1. Stop application traffic and pause automation that can replace or restart pods.
    Suspend server and database backup CronJobs, record their original suspend
@@ -119,7 +198,7 @@ because its name is unchanged. It can also enter shell mode when ordinary Stardo
 startup fails or waits for ZooKeeper. Image pull, volume and TLS-init failures must
 be resolved before the main container can run.
 
-## Start in Stardog safe mode
+### Start in Stardog safe mode
 
 **Safe mode is not supported in an active HA cluster.** Stop every other Stardog
 node, including peers outside this StatefulSet, before using it. For sibling pods,
@@ -152,7 +231,7 @@ kubectl -n "$NAMESPACE" port-forward "pod/$POD" 5820:5820
 Configured TLS remains enabled. If TLS is required, forward the SSL port instead
 and connect using a hostname matching the certificate's SANs with a trusted CA.
 
-## Return to normal startup
+### Return to normal startup
 
 After validating the repair, change the affected pod's entry to `normal`, remove
 its `.isolated` entry if present, and delete the pod again:
@@ -177,3 +256,12 @@ does not trigger an automatic StatefulSet rollout. Every container restart reads
 the current selection, so restore `normal` explicitly after maintenance. Keep
 GitOps from overwriting these operational entries during recovery. Changing modes
 does not undo on-disk repairs or restore a snapshot.
+
+## Related troubleshooting
+
+Keep feature-specific diagnostics with their configuration guides:
+
+- [Replica cluster troubleshooting](../../docs/replica-cluster.md#troubleshooting)
+- [Azure Key Vault and CSI troubleshooting](../../docs/secret-management-keyvault.md#troubleshooting)
+- [Voicebox Bites troubleshooting](../voicebox/README.md#bites-service-troubleshooting)
+- [Generic Kubernetes logs, events and shell commands](../../KUBECTL_QUICK_REFERENCE.md#4-troubleshooting-and-logs)
