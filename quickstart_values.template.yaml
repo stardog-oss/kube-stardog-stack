@@ -183,6 +183,12 @@ stardog:
   #     azure:
   #       existingSecretName: azure-database-backup # full URL with SAS token
   #       existingSecretKey: url
+  #   # For S3, replace location above with:
+  #   # location:
+  #   #   provider: s3
+  #   #   s3:
+  #   #     existingSecretName: s3-database-backup # Full s3:// URL, encoded keys or server IAM.
+  #   #     existingSecretKey: url
   #   cronjob:
   #     enabled: true
   #     timeZone: America/Toronto
