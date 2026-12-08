@@ -1,5 +1,100 @@
+{{/* Use one boolean interpretation for validation and all restore resources. */}}
+{{- define "stardog.restoreEnabled" -}}
+{{- eq (toString (default false .Values.restore.enabled)) "true" -}}
+{{- end -}}
+
+{{- define "stardog.restoreAzurePVName" -}}
+{{- printf "%s-%s-restore-azure-pv" (include "sdcommon.fullname" .) .Release.Namespace -}}
+{{- end -}}
+
 {{- define "stardog.chart" -}}
 {{- printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" -}}
+{{- end -}}
+
+{{/*
+Normalize the current backup.location.s3 values and the legacy
+backup.location.aws naming used by earlier deployment values.
+*/}}
+{{- define "stardog.backupS3Config" -}}
+{{- $s3 := .Values.backup.location.s3 -}}
+{{- $aws := .Values.backup.location.aws -}}
+{{- if and $s3.enabled $aws.enabled }}{{- fail "Enable only one of backup.location.s3 and backup.location.aws." -}}{{- end -}}
+{{- $config := dict
+  "enabled" $s3.enabled
+  "bucketName" $s3.bucketName
+  "bucketDir" $s3.bucketDir
+  "region" $s3.region
+  "credentialsSecret" $s3.credentialsSecret
+  "accessKey" $s3.accessKey
+  "secretKey" $s3.secretKey
+-}}
+{{- if $aws.enabled -}}
+  {{- $config = dict
+    "enabled" true
+    "bucketName" $aws.bucketName
+    "bucketDir" $aws.backupDir
+    "region" $aws.region
+    "credentialsSecret" $aws.credentialsSecret
+    "accessKey" $aws.accessKeyId
+    "secretKey" $aws.secretAccessKey
+  -}}
+{{- end -}}
+{{- $config | toJson -}}
+{{- end -}}
+
+{{/* Prefer an explicit Azure account name, otherwise read the existing credentials Secret.
+Offline rendering must provide accountName because Helm lookup requires cluster access.
+*/}}
+{{- define "stardog.azureAccountName" -}}
+{{- $account := trim (default "" .azure.accountName) -}}
+{{- if eq $account "" -}}
+  {{- $name := trim (default "" .azure.credentialsSecret) -}}
+  {{- if eq $name "" -}}
+    {{- fail (printf "%s.accountName or %s.credentialsSecret is required." .path .path) -}}
+  {{- end -}}
+  {{- $ctx := .context -}}
+  {{- $secret := dict -}}
+  {{- $global := default (dict) $ctx.Values.global -}}
+  {{- if hasKey $global "__secretFixtures" -}}
+    {{- range $global.__secretFixtures -}}
+      {{- $meta := default (dict) .metadata -}}
+      {{- if and (eq (default "" $meta.name) $name) (eq (default $ctx.Release.Namespace $meta.namespace) $ctx.Release.Namespace) -}}
+        {{- $secret = . -}}
+      {{- end -}}
+    {{- end -}}
+  {{- else -}}
+    {{- $secret = default (dict) (lookup "v1" "Secret" $ctx.Release.Namespace $name) -}}
+  {{- end -}}
+  {{- if not $secret -}}
+    {{- fail (printf "Cannot resolve %s.accountName: Secret %s/%s not found. Create the Secret or set accountName explicitly for offline rendering." .path $ctx.Release.Namespace $name) -}}
+  {{- end -}}
+  {{- $data := default (dict) $secret.data -}}
+  {{- $account = trim (default "" (get $data "accountname") | b64dec) -}}
+  {{- if not (regexMatch "^[a-z0-9]{3,24}$" $account) -}}
+    {{- fail (printf "Secret %s/%s must contain data.accountname with a base64-encoded Azure storage account name (3-24 lowercase letters or digits)." $ctx.Release.Namespace $name) -}}
+  {{- end -}}
+{{- end -}}
+{{- $account -}}
+{{- end -}}
+
+{{/* Validate mutually exclusive external or plain backup storage credentials. */}}
+{{- define "stardog.validateBackupStorageCredentials" -}}
+{{- if .Values.backup.enabled -}}
+  {{- $s3 := include "stardog.backupS3Config" . | fromJson -}}
+  {{- if $s3.enabled -}}
+    {{- $secret := trim (default "" $s3.credentialsSecret) -}}
+    {{- $access := trim (default "" $s3.accessKey) -}}
+    {{- $secretKey := trim (default "" $s3.secretKey) -}}
+    {{- if and (ne $secret "") (or (ne $access "") (ne $secretKey "")) }}{{- fail "S3 backup credentials must use either credentialsSecret or plain accessKey/secretKey, not both." -}}{{- end -}}
+    {{- if and (eq $secret "") (or (eq $access "") (eq $secretKey "")) }}{{- fail "S3 backup requires credentialsSecret or both plain accessKey and secretKey." -}}{{- end -}}
+  {{- end -}}
+  {{- if .Values.backup.location.azure.enabled -}}
+    {{- $secret := trim (default "" .Values.backup.location.azure.credentialsSecret) -}}
+    {{- $key := trim (default "" .Values.backup.location.azure.accountKey) -}}
+    {{- if and (ne $secret "") (ne $key "") }}{{- fail "Azure backup credentials must use either credentialsSecret or plain accountKey, not both." -}}{{- end -}}
+    {{- if and (eq $secret "") (eq $key "") }}{{- fail "Azure backup requires credentialsSecret or plain accountKey." -}}{{- end -}}
+  {{- end -}}
+{{- end -}}
 {{- end -}}
 
 {{/*
@@ -181,6 +276,7 @@ We truncate at 63 chars because some Kubernetes name fields are limited to this 
 {{- if regexMatch `(?m)^\s*upgrade\.automatic\s*=` $properties -}}
 {{- fail "Do not set upgrade.automatic in stardogProperties; use upgrade.approval.targetVersion instead." -}}
 {{- end -}}
+
 {{- if regexMatch `(?m)^\s*pack\.rejoin\.shutdown\s*=` $properties -}}
 {{- fail "Do not set pack.rejoin.shutdown in stardogProperties; use cluster.zookeeperSessionTolerance.rejoinShutdown instead." -}}
 {{- end -}}
@@ -359,6 +455,60 @@ pack.replicaCluster.sync.interval={{ $rc.syncInterval }}
 {{- if ne (toString (default "" $rc.promoteQuiesceTimeout)) "" }}
 pack.replicaCluster.promote.quiesce.timeout={{ $rc.promoteQuiesceTimeout }}
 {{- end }}
+{{- end -}}
+{{- end -}}
+
+{{- define "stardog.validateRestoreConfig" -}}
+{{- $restore := default (dict) .Values.restore -}}
+{{- $enabled := eq (include "stardog.restoreEnabled" .) "true" -}}
+{{- if $enabled -}}
+{{- $source := default (dict) (index $restore "source") -}}
+{{- $safety := default (dict) (index $restore "safety") -}}
+{{- $image := default (dict) .Values.image -}}
+{{- $restoreID := trim (default "" (index $restore "id")) -}}
+{{- $strategy := trim (default "" (index $restore "strategy")) -}}
+{{- $sourceType := trim (default "" (index $source "type")) -}}
+{{- $claim := trim (default "" (index $source "existingClaim")) -}}
+{{- $path := trim (default "" (index $source "path")) -}}
+{{- $backupID := trim (default "" (index $source "backupId")) -}}
+{{- $nodeID := trim (default "" (index $source "nodeId")) -}}
+{{- $s3 := default (dict) (index $source "s3") -}}
+{{- $confirmed := or (eq (index $safety "confirmEmptyVolumes") true) (eq (toString (index $safety "confirmEmptyVolumes")) "true") -}}
+{{- $failIfDataExists := or (eq (index $safety "failIfDataExists") true) (eq (toString (index $safety "failIfDataExists")) "true") -}}
+{{- $imageTag := trim (default "" (index $image "tag")) -}}
+{{- if eq $restoreID "" }}{{- fail "restore.id is required when restore.enabled=true." -}}{{- end -}}
+{{- if not (regexMatch `^[A-Za-z0-9][A-Za-z0-9._-]*$` $restoreID) }}{{- fail "restore.id may contain only letters, numbers, dots, underscores, and hyphens." -}}{{- end -}}
+{{- if ne $strategy "allReplicas" }}{{- fail "restore.strategy must be allReplicas." -}}{{- end -}}
+{{- if not (or (eq $sourceType "persistentVolume") (eq $sourceType "azure") (eq $sourceType "s3")) }}{{- fail "restore.source.type must be persistentVolume, azure, or s3." -}}{{- end -}}
+{{- if eq $path "" }}{{- fail "restore.source.path is required when restore.enabled=true." -}}{{- end -}}
+{{- if or (hasPrefix "/" $path) (regexMatch `(^|/)\.\.(/|$)` $path) }}{{- fail "restore.source.path must be relative and cannot contain '..'." -}}{{- end -}}
+{{- if eq $backupID "" }}{{- fail "restore.source.backupId is required; implicit latest-backup selection is not allowed." -}}{{- end -}}
+{{- if eq $sourceType "persistentVolume" -}}
+  {{- if eq $claim "" }}{{- fail "restore.source.existingClaim is required for a persistentVolume restore." -}}{{- end -}}
+  {{- $dataClaimPrefix := printf "%s-%s-" (include "sdcommon.pvcName" (dict "context" . "chart" "stardog" "withRelease" false)) (include "sdcommon.fullname" .) -}}
+  {{- if hasPrefix $dataClaimPrefix $claim }}{{- fail "restore.source.existingClaim cannot reference a Stardog data PVC from this release." -}}{{- end -}}
+{{- else if eq $sourceType "s3" -}}
+  {{- $s3Secret := trim (default "" (index $s3 "credentialsSecret")) -}}
+  {{- $s3AccessKey := trim (default "" (index $s3 "accessKey")) -}}
+  {{- $s3SecretKey := trim (default "" (index $s3 "secretKey")) -}}
+  {{- if and (eq (trim (default "" (index $s3 "bucketName"))) "") (eq $s3Secret "") }}{{- fail "restore.source.s3.bucketName is required unless credentialsSecret provides bucketName." -}}{{- end -}}
+  {{- if and (eq (trim (default "" (index $s3 "region"))) "") (eq $s3Secret "") }}{{- fail "restore.source.s3.region is required unless credentialsSecret provides region." -}}{{- end -}}
+  {{- if and (eq $s3Secret "") (or (eq $s3AccessKey "") (eq $s3SecretKey "")) }}{{- fail "restore.source.s3 requires credentialsSecret or both accessKey and secretKey." -}}{{- end -}}
+  {{- if and (ne $s3Secret "") (or (ne $s3AccessKey "") (ne $s3SecretKey "")) }}{{- fail "restore.source.s3 credentialsSecret cannot be combined with accessKey or secretKey." -}}{{- end -}}
+  {{- if eq $nodeID "" }}{{- fail "restore.source.nodeId is required for an S3 restore; obtain it with server restore --list." -}}{{- end -}}
+  {{- if not (regexMatch `^[0-9a-fA-F-]{36}$` $nodeID) }}{{- fail "restore.source.nodeId must be a UUID." -}}{{- end -}}
+{{- else -}}
+  {{- $azure := default (dict) (index $source "azure") -}}
+  {{- $_ := include "stardog.azureAccountName" (dict "context" . "azure" $azure "path" "restore.source.azure") -}}
+  {{- if eq (trim (default "" (index $azure "containerName"))) "" }}{{- fail "restore.source.azure.containerName is required for an Azure restore." -}}{{- end -}}
+  {{- $azureSecret := trim (default "" (index $azure "credentialsSecret")) -}}
+  {{- $azureKey := trim (default "" (index $azure "accountKey")) -}}
+  {{- if and (ne $azureSecret "") (ne $azureKey "") }}{{- fail "restore.source.azure credentialsSecret cannot be combined with accountKey." -}}{{- end -}}
+  {{- if and (eq $azureSecret "") (eq $azureKey "") }}{{- fail "restore.source.azure requires credentialsSecret or accountKey." -}}{{- end -}}
+{{- end -}}
+{{- if not $confirmed }}{{- fail "restore.safety.confirmEmptyVolumes must be true when restore.enabled=true." -}}{{- end -}}
+{{- if not $failIfDataExists }}{{- fail "restore.safety.failIfDataExists must remain true; restoring over existing data is not supported." -}}{{- end -}}
+{{- if or (eq $imageTag "") (eq (lower $imageTag) "latest") }}{{- fail "restore requires image.tag to be pinned to a specific Stardog version, not latest." -}}{{- end -}}
 {{- end -}}
 {{- end -}}
 
@@ -688,6 +838,11 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- $payload | toJson | sha256sum -}}
 {{- end -}}
 
+{{/* Automatic S3 metadata identity discovery shares the source pod's data PVC read-only. */}}
+{{- define "stardog.autoBackupNodeId" -}}
+{{- $s3 := include "stardog.backupS3Config" . | fromJson -}}
+{{- and .Values.backup.enabled .Values.backup.cronjob.enabled .Values.backup.restoreMetadata.enabled $s3.enabled (eq (trim (default "" .Values.backup.restoreMetadata.s3NodeId)) "") (or (ne (include "stardog.replicaClusterEnabled" .) "true") .Values.replicaCluster.backup.allow) -}}
+{{- end -}}
 
 {{/* Modes are operational ConfigMap data, not Helm release settings. */}}
 {{- define "stardog.startModeConfigMapName" -}}

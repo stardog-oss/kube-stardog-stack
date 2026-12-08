@@ -1,5 +1,20 @@
 
 {{- if and .Values.backup.enabled .Values.backup.cronjob.enabled (or (ne (include "stardog.replicaClusterEnabled" .) "true") .Values.replicaCluster.backup.allow) }}
+{{- $s3 := include "stardog.backupS3Config" . | fromJson -}}
+{{- $backupClaim := coalesce .Values.backup.location.persistentVolume.customPersistentVolumeClaim .Values.backup.location.persistentVolume.customPersitentVolumeClaim -}}
+{{- $autoNodeID := eq (include "stardog.autoBackupNodeId" .) "true" -}}
+{{- include "stardog.validateBackupStorageCredentials" . }}
+{{- $backendCount := 0 -}}
+{{- if $s3.enabled }}{{- $backendCount = add1 $backendCount }}{{- end -}}
+{{- if .Values.backup.location.azure.enabled }}{{- $backendCount = add1 $backendCount }}{{- end -}}
+{{- if .Values.backup.location.persistentVolume.enabled }}{{- $backendCount = add1 $backendCount }}{{- end -}}
+{{- if ne (int $backendCount) 1 -}}
+{{- fail "backup.cronjob requires exactly one storage backend: location.s3 (or legacy location.aws), location.azure, or location.persistentVolume" -}}
+{{- end -}}
+{{- $s3NodeID := trim (default "" .Values.backup.restoreMetadata.s3NodeId) -}}
+{{- if and $s3.enabled .Values.backup.restoreMetadata.enabled (ne $s3NodeID "") (not (regexMatch "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$" $s3NodeID)) -}}
+{{- fail "backup.restoreMetadata.s3NodeId must be the source Stardog node UUID." -}}
+{{- end -}}
 apiVersion: batch/v1
 kind: CronJob
 metadata:
@@ -12,6 +27,8 @@ metadata:
     cronjob.kubernetes.io/timezone: {{ .Values.backup.cronjob.timeZone | quote }}
   {{- end }}
 spec:
+  suspend: {{ or (eq (include "stardog.restoreEnabled" .) "true") .Values.backup.cronjob.suspend }}
+  concurrencyPolicy: Forbid
   schedule: {{ .Values.backup.cronjob.schedule | quote }}
   jobTemplate:
     spec:
@@ -23,10 +40,28 @@ spec:
             {{ include "sdcommon.labels.standard" . | nindent 12 }}
         spec:
           restartPolicy: Never
+          {{- if $autoNodeID }}
+          affinity:
+            podAffinity:
+              requiredDuringSchedulingIgnoredDuringExecution:
+              - labelSelector:
+                  matchLabels:
+                    statefulset.kubernetes.io/pod-name: {{ include "sdcommon.fullname" . }}-0
+                topologyKey: kubernetes.io/hostname
+          {{- with include "sdcommon.podScheduling" . }}
+{{ . | nindent 10 }}
+          {{- end }}
+          {{- end }}
           securityContext:
           {{- toYaml .Values.securityContext | nindent 12 }}
           {{- if .Values.backup.credentialsSecret }}
           {{- include "sdcommon.ensureSecretExists" (dict "context" $ "name" .Values.backup.credentialsSecret "namespace" .Release.Namespace) }}
+          {{- end }}
+          {{- if and $s3.enabled $s3.credentialsSecret }}
+          {{- include "sdcommon.ensureSecretExists" (dict "context" $ "name" $s3.credentialsSecret "namespace" .Release.Namespace) }}
+          {{- end }}
+          {{- if and .Values.backup.location.azure.enabled .Values.backup.location.azure.credentialsSecret }}
+          {{- include "sdcommon.ensureSecretExists" (dict "context" $ "name" .Values.backup.location.azure.credentialsSecret "namespace" .Release.Namespace) }}
           {{- end }}
           containers:
           - name: stardog-backup
@@ -41,9 +76,25 @@ spec:
               limits:
                 memory: 250Mi
                 cpu: 300m
+            {{- if or $autoNodeID (and .Values.backup.restoreMetadata.enabled (or .Values.backup.location.azure.enabled .Values.backup.location.persistentVolume.enabled)) }}
+            volumeMounts:
+            {{- if $autoNodeID }}
+            - name: source-node-data
+              mountPath: /var/run/stardog-source
+              readOnly: true
+            {{- else }}
+            - name: backup-storage
+              mountPath: /var/opt/stardog/backups
+              readOnly: false
+            {{- end }}
+            {{- end }}
             env:
             - name: STARDOG_HOST
-              value: "http://{{ include "sdcommon.fullname" . }}.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.ports.server }}"
+              value: "http://{{ include "sdcommon.fullname" . }}{{ if $autoNodeID }}-backup-source{{ end }}.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.ports.server }}"
+            {{- if $autoNodeID }}
+            - name: S3_SOURCE_NODE_ID_FILE
+              value: /var/run/stardog-source/stardog.node-id
+            {{- end }}
             - name: STARDOG_USERNAME
               valueFrom:
                 secretKeyRef:
@@ -54,23 +105,42 @@ spec:
                 secretKeyRef:
                   name: {{ .Values.backup.credentialsSecret | default ((include "sdcommon.fullname" .) | printf "%s-backup-credentials") }}
                   key: password
-            {{- if .Values.backup.location.s3.enabled }}
+            {{- if .Values.backup.location.azure.enabled }}
+            - name: AZURE_STORAGE_ACCOUNT
+              value: {{ include "stardog.azureAccountName" (dict "context" . "azure" .Values.backup.location.azure "path" "backup.location.azure") | quote }}
+            - name: AZURE_STORAGE_CONTAINER
+              value: {{ .Values.backup.location.azure.containerName | quote }}
+            - name: AZURE_STORAGE_PROTOCOL
+              value: {{ .Values.backup.location.azure.protocol | quote }}
+            - name: BACKUP_DIRECTORY
+              value: {{ .Values.backup.location.azure.backupDir | quote }}
+            - name: BACKUP_PVC
+              value: {{ include "sdcommon.pvcName" (dict "context" . "chart" "stardog" "id" "backup-azure") | quote }}
+            {{- else if .Values.backup.location.persistentVolume.enabled }}
+            - name: BACKUP_DIRECTORY
+              value: {{ .Values.backup.location.persistentVolume.backupDir | quote }}
+            - name: BACKUP_PVC
+              value: {{ $backupClaim | quote }}
+            {{- end }}
+            {{- if $s3.enabled }}
             - name: AWS_ACCESS_KEY_ID
               valueFrom:
                 secretKeyRef:
-                  name: {{ .Release.Name }}-backup-s3-secret
+                  name: {{ $s3.credentialsSecret | default (printf "%s-backup-s3-secret" .Release.Name) }}
                   key: accessKey
             - name: AWS_SECRET_ACCESS_KEY
               valueFrom:
                 secretKeyRef:
-                  name: {{ .Release.Name }}-backup-s3-secret
+                  name: {{ $s3.credentialsSecret | default (printf "%s-backup-s3-secret" .Release.Name) }}
                   key: secretKey
             - name: AWS_REGION
-              value: {{ .Values.backup.location.s3.region }}
+              value: {{ $s3.region | quote }}
             - name: AWS_BUCKET
-              value: {{ .Values.backup.location.s3.bucketName }}
+              value: {{ $s3.bucketName | quote }}
+            - name: S3_SOURCE_NODE_ID
+              value: {{ $s3NodeID | quote }}
             - name: AWS_BUCKET_DIR
-              value: {{ .Values.backup.location.s3.bucketDir }}
+              value: {{ $s3.bucketDir | quote }}
             {{- end }}
             command:
             - /bin/bash
@@ -103,20 +173,245 @@ spec:
                 exit 1
               fi
               echo "Stardog Server is healthy for backup"
-              {{ if .Values.backup.location.s3.enabled }}
+              {{- if $autoNodeID }}
+              # Capture the identity from the same pod targeted by the backup-source Service.
+              {{- .Files.Get "files/read-node-id.sh" | nindent 14 }}
+              S3_SOURCE_NODE_ID="$(read_stardog_node_id "$S3_SOURCE_NODE_ID_FILE")" || {
+                echo "Source Stardog node identity is missing or invalid; refusing to start backup" >&2
+                exit 1
+              }
+              if ! [[ "$S3_SOURCE_NODE_ID" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]]; then
+                echo "Source Stardog node identity is missing or invalid; refusing to start backup" >&2
+                exit 1
+              fi
+              echo "Discovered source Stardog node UUID: $S3_SOURCE_NODE_ID"
+              {{- end }}
+              {{ if $s3.enabled }}
+              STORAGE_TYPE="Amazon S3"
+              STORAGE_LOCATION="s3://${AWS_BUCKET}/${AWS_BUCKET_DIR}"
               echo "Starting Stardog Backup to S3"
-              BACKUP_DIR="s3:///${AWS_BUCKET}/${AWS_BUCKET_DIR}?region=${AWS_REGION}&AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID}&AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY}"
-              /opt/stardog/bin/stardog-admin --server $STARDOG_HOST server backup -u $STARDOG_USERNAME -p $STARDOG_PASSWORD -- $BACKUP_DIR
-              {{ else if or .Values.backup.location.azure.enabled .Values.backup.location.persistentVolume.enabled }}
+              printf 'Configured storage type: %s\n' "$STORAGE_TYPE"
+              printf 'Configured bucket: %s\n' "$AWS_BUCKET"
+              printf 'Configured region: %s\n' "$AWS_REGION"
+              printf 'Configured prefix: %s\n' "$AWS_BUCKET_DIR"
+              # AWS rejects a CreateBucket LocationConstraint of us-east-1.
+              # Omitting region from the Stardog URI preserves AWS's special
+              # default-region behavior when the bucket must be created.
+              if [ "$AWS_REGION" = "us-east-1" ]; then
+                echo "Using the AWS us-east-1 bucket-creation compatibility mode"
+                BACKUP_DIR="s3:///${AWS_BUCKET}/${AWS_BUCKET_DIR}?AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID}&AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY}"
+              else
+                BACKUP_DIR="s3:///${AWS_BUCKET}/${AWS_BUCKET_DIR}?region=${AWS_REGION}&AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID}&AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY}"
+              fi
+              BACKUP_OUTPUT="$(/opt/stardog/bin/stardog-admin --server "$STARDOG_HOST" server backup -u "$STARDOG_USERNAME" -p "$STARDOG_PASSWORD" -- "$BACKUP_DIR" 2>&1)"
+              {{ else if .Values.backup.location.azure.enabled }}
+              STORAGE_TYPE="Azure Blob Storage"
+              STORAGE_LOCATION="/var/opt/stardog/backups/${BACKUP_DIRECTORY}/{{ .Release.Name }}"
+              echo "Starting Stardog Backup to Azure Blob Storage"
+              printf 'Configured storage type: %s\n' "$STORAGE_TYPE"
+              printf 'Configured storage account: %s\n' "$AZURE_STORAGE_ACCOUNT"
+              printf 'Configured container: %s\n' "$AZURE_STORAGE_CONTAINER"
+              printf 'Configured protocol: %s\n' "$AZURE_STORAGE_PROTOCOL"
+              printf 'Configured PVC: %s\n' "$BACKUP_PVC"
+              printf 'Configured mount: %s\n' '/var/opt/stardog/backups'
+              BACKUP_OUTPUT="$(/opt/stardog/bin/stardog-admin --server "$STARDOG_HOST" server backup -u "$STARDOG_USERNAME" -p "$STARDOG_PASSWORD" 2>&1)"
+              {{ else if .Values.backup.location.persistentVolume.enabled }}
+              STORAGE_TYPE="Kubernetes PersistentVolumeClaim"
+              STORAGE_LOCATION="/var/opt/stardog/backups/${BACKUP_DIRECTORY}/{{ .Release.Name }}"
               echo "Starting Stardog Backup to External Storage"
-              /opt/stardog/bin/stardog-admin --server $STARDOG_HOST server backup -u $STARDOG_USERNAME -p $STARDOG_PASSWORD
+              printf 'Configured storage type: %s\n' "$STORAGE_TYPE"
+              printf 'Configured PVC: %s\n' "$BACKUP_PVC"
+              printf 'Configured mount: %s\n' '/var/opt/stardog/backups'
+              BACKUP_OUTPUT="$(/opt/stardog/bin/stardog-admin --server "$STARDOG_HOST" server backup -u "$STARDOG_USERNAME" -p "$STARDOG_PASSWORD" 2>&1)"
               {{- end }}
               rc=$?
+              printf '%s\n' "$BACKUP_OUTPUT"
+              BACKUP_ABSOLUTE_PATH="$(printf '%s\n' "$BACKUP_OUTPUT" | sed -n 's/.*saved to \(.*\) in [0-9].*/\1/p' | tail -1)"
               if [ $rc -ne 0 ]; then
                   echo "Backup failed"
+                  printf 'Storage type: %s\n' "$STORAGE_TYPE"
+                  printf 'Storage location: %s\n' "$STORAGE_LOCATION"
                   exit $rc
               else
-                  echo "Backup succeded"
+                  {{- if .Values.backup.restoreMetadata.enabled }}
+                  yaml_quote() {
+                    local value="$1"
+                    value="${value//\\/\\\\}"
+                    value="${value//\"/\\\"}"
+                    value="${value//$'\n'/\\n}"
+                    value="${value//$'\r'/\\r}"
+                    value="${value//$'\t'/\\t}"
+                    printf '"%s"' "$value"
+                  }
+                  BACKUP_ID="$(printf '%s\n' "$BACKUP_OUTPUT" | sed -n 's/.*BackupId: \([^ ]*\).*/\1/p' | tail -1)"
+                  if [ -z "$BACKUP_ID" ]; then
+                    echo "Backup succeeded, but its backup ID could not be parsed from Stardog output" >&2
+                    exit 1
+                  fi
+                  {{- if $s3.enabled }}
+                  if [ -n "${S3_SOURCE_NODE_ID_FILE:-}" ]; then
+                    CURRENT_SOURCE_NODE_ID="$(read_stardog_node_id "$S3_SOURCE_NODE_ID_FILE")" || {
+                      echo "Source Stardog node identity is missing or invalid after backup; refusing to generate restore metadata" >&2
+                      exit 1
+                    }
+                    if [ "$CURRENT_SOURCE_NODE_ID" != "$S3_SOURCE_NODE_ID" ]; then
+                      echo "Source Stardog node identity changed during backup; refusing to generate restore metadata" >&2
+                      exit 1
+                    fi
+                  fi
+                  S3_PREFIX="${AWS_BUCKET_DIR%/}"
+                  # Never infer a node from old backups sharing this prefix.
+                  BACKUP_URI="${BACKUP_ABSOLUTE_PATH%%\?*}"
+                  BACKUP_KEY="${BACKUP_URI#"s3:///${AWS_BUCKET}/"}"
+                  if [ "$BACKUP_KEY" = "$BACKUP_URI" ]; then
+                    BACKUP_KEY="${BACKUP_URI#"s3://${AWS_BUCKET}/"}"
+                  fi
+                  NODE_PATH="${BACKUP_KEY#"${S3_PREFIX}/"}"
+                  REPORTED_NODE_ID="${NODE_PATH%%/*}"
+                  NODE_UUID_PATTERN='^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+                  CONFIGURED_NODE_ID="${S3_SOURCE_NODE_ID:-}"
+                  if [ -n "$CONFIGURED_NODE_ID" ] && ! [[ "$CONFIGURED_NODE_ID" =~ $NODE_UUID_PATTERN ]]; then
+                    echo "backup.restoreMetadata.s3NodeId must be the source Stardog node UUID" >&2
+                    exit 1
+                  fi
+                  if [ "$BACKUP_KEY" != "$BACKUP_URI" ] && [ "$NODE_PATH" != "$BACKUP_KEY" ] &&
+                     [[ "$REPORTED_NODE_ID" =~ $NODE_UUID_PATTERN ]]; then
+                    if [ -n "$CONFIGURED_NODE_ID" ] && [ "${CONFIGURED_NODE_ID,,}" != "${REPORTED_NODE_ID,,}" ]; then
+                      echo "Backup succeeded, but the reported node UUID differs from backup.restoreMetadata.s3NodeId; refusing to generate restore metadata" >&2
+                      exit 1
+                    fi
+                    RESTORE_NODE_ID="$REPORTED_NODE_ID"
+                  elif [ -n "$CONFIGURED_NODE_ID" ] &&
+                       { [ "${BACKUP_URI%/}" = "s3:///${AWS_BUCKET}/${S3_PREFIX}" ] ||
+                         [ "${BACKUP_URI%/}" = "s3://${AWS_BUCKET}/${S3_PREFIX}" ] ||
+                         [ "$BACKUP_URI" = "${AWS_BUCKET} and key ${S3_PREFIX}" ]; }; then
+                    # Stardog 12 reports a bucket and prefix without the node UUID.
+                    # Only accept the explicitly configured source for that exact location.
+                    RESTORE_NODE_ID="$CONFIGURED_NODE_ID"
+                  else
+                    echo "Backup succeeded, but its reported S3 path does not identify a unique Stardog node; refusing to generate restore metadata. Set backup.restoreMetadata.s3NodeId to the source server's stardog.node-id UUID when only a bucket and prefix are reported." >&2
+                    exit 1
+                  fi
+                  S3_DNS_SUFFIX="amazonaws.com"
+                  case "$AWS_REGION" in cn-*) S3_DNS_SUFFIX="amazonaws.com.cn" ;; esac
+                  S3_ENDPOINT="https://s3.${AWS_REGION}.${S3_DNS_SUFFIX}/${AWS_BUCKET}"
+                  RESTORE_VALUES="$(printf '%s\n' \
+                    '# Generated by the {{ include "stardog.fullname" . }} backup CronJob.' \
+                    '# This file contains no credentials. Reset ZooKeeper data before a clustered restore.' \
+                    'stardog:' \
+                    '  image:' \
+                    {{ printf "    tag: %s" ((.Values.image.tag) | toString | toJson) | include "stardog.shellQuote" }} \
+                    '  persistence:' \
+                    {{ printf "    size: %s" ((.Values.persistence.size) | toString | toJson) | include "stardog.shellQuote" }} \
+                    '  backup:' \
+                    '    cronjob:' \
+                    '      suspend: true' \
+                    '  restore:' \
+                    '    enabled: true' \
+                    "    id: $(yaml_quote "backup-${BACKUP_ID}")" \
+                    '    source:' \
+                    '      type: s3' \
+                    "      path: $(yaml_quote "${S3_PREFIX}")" \
+                    "      backupId: $(yaml_quote "${BACKUP_ID}")" \
+                    "      nodeId: $(yaml_quote "${RESTORE_NODE_ID}")" \
+                    '      s3:' \
+                    "        bucketName: $(yaml_quote "${AWS_BUCKET}")" \
+                    "        region: $(yaml_quote "${AWS_REGION}")" \
+                    {{ printf "        credentialsSecret: %s" (($s3.credentialsSecret | default (printf "%s-restore-s3-secret" .Release.Name)) | toString | toJson) | include "stardog.shellQuote" }} \
+                    {{ printf "    timeoutSeconds: %s" (.Values.restore.timeoutSeconds | toString) | include "stardog.shellQuote" }} \
+                    '    safety:' \
+                    '      confirmEmptyVolumes: true' \
+                    '      failIfDataExists: true')"
+                  METADATA_PREFIX="${S3_PREFIX}/{{ .Values.backup.restoreMetadata.directory }}"
+                  VERSIONED_KEY="${METADATA_PREFIX}/backup-${BACKUP_ID}-values.yaml"
+                  LATEST_KEY="${METADATA_PREFIX}/{{ .Values.backup.restoreMetadata.latestFileName }}"
+                  RESTORE_VALUES_LENGTH="$(printf '%s\n' "$RESTORE_VALUES" | wc -c | tr -d ' ')"
+                  # Encode UTF-8 bytes as a URL path, retaining S3 directory separators.
+                  encode_s3_key() {
+                    local LC_ALL=C
+                    local key="$1" encoded="" char hex i
+                    for ((i = 0; i < ${#key}; i++)); do
+                      char="${key:i:1}"
+                      case "$char" in
+                        [a-zA-Z0-9.~_/-]) encoded+="$char" ;;
+                        *) printf -v hex '%%%02X' "'$char"; encoded+="$hex" ;;
+                      esac
+                    done
+                    printf '%s' "$encoded"
+                  }
+                  for object_key in "$VERSIONED_KEY" "$LATEST_KEY"; do
+                    encoded_object_key="$(encode_s3_key "$object_key")"
+                    if ! printf '%s\n' "$RESTORE_VALUES" | curl --globoff --path-as-is --fail --silent --show-error \
+                      --aws-sigv4 "aws:amz:${AWS_REGION}:s3" \
+                      --user "${AWS_ACCESS_KEY_ID}:${AWS_SECRET_ACCESS_KEY}" \
+                      --request PUT \
+                      --header "Content-Length: ${RESTORE_VALUES_LENGTH}" \
+                      --data-binary @- "${S3_ENDPOINT}/${encoded_object_key}"; then
+                      echo "Backup succeeded, but restore metadata upload failed for s3://${AWS_BUCKET}/${object_key}" >&2
+                      exit 1
+                    fi
+                  done
+                  echo "Restore values written to s3://${AWS_BUCKET}/${VERSIONED_KEY} and s3://${AWS_BUCKET}/${LATEST_KEY}"
+                  {{- else if or .Values.backup.location.azure.enabled .Values.backup.location.persistentVolume.enabled }}
+                  BACKUP_RELATIVE_PATH="${BACKUP_ABSOLUTE_PATH#/var/opt/stardog/backups/}"
+                  if [ -z "$BACKUP_RELATIVE_PATH" ] || [ "$BACKUP_RELATIVE_PATH" = "$BACKUP_ABSOLUTE_PATH" ]; then
+                    echo "Backup succeeded, but restore metadata could not be parsed from Stardog output" >&2
+                    exit 1
+                  fi
+                  METADATA_DIR="/var/opt/stardog/backups/{{ .Values.backup.restoreMetadata.directory }}"
+                  VERSIONED_FILE="${METADATA_DIR}/backup-${BACKUP_ID}-values.yaml"
+                  LATEST_FILE="${METADATA_DIR}/{{ .Values.backup.restoreMetadata.latestFileName }}"
+                  metadata_failure() {
+                    echo "Backup succeeded, but restore metadata publication failed in ${METADATA_DIR}" >&2
+                    exit 1
+                  }
+                  mkdir -p "$METADATA_DIR" || metadata_failure
+                  printf '%s\n' \
+                    '# Generated by the {{ include "stardog.fullname" . }} backup CronJob.' \
+                    '# This file contains no credentials. Reset ZooKeeper data before a clustered restore.' \
+                    'stardog:' \
+                    '  image:' \
+                    {{ printf "    tag: %s" ((.Values.image.tag) | toString | toJson) | include "stardog.shellQuote" }} \
+                    '  persistence:' \
+                    {{ printf "    size: %s" ((.Values.persistence.size) | toString | toJson) | include "stardog.shellQuote" }} \
+                    '  backup:' \
+                    '    cronjob:' \
+                    '      suspend: true' \
+                    '  restore:' \
+                    '    enabled: true' \
+                    "    id: $(yaml_quote "backup-${BACKUP_ID}")" \
+                    '    source:' \
+                    {{- if .Values.backup.location.persistentVolume.enabled }}
+                    '      type: persistentVolume' \
+                    {{ printf "      existingClaim: %s" ($backupClaim | toString | toJson) | include "stardog.shellQuote" }} \
+                    {{- else }}
+                    '      type: azure' \
+                    {{- end }}
+                    "      path: $(yaml_quote "${BACKUP_RELATIVE_PATH}")" \
+                    "      backupId: $(yaml_quote "${BACKUP_ID}")" \
+                    {{- if .Values.backup.location.azure.enabled }}
+                    '      azure:' \
+                    {{ printf "        accountName: %s" ((include "stardog.azureAccountName" (dict "context" . "azure" .Values.backup.location.azure "path" "backup.location.azure")) | toString | toJson) | include "stardog.shellQuote" }} \
+                    {{ printf "        containerName: %s" ((.Values.backup.location.azure.containerName) | toString | toJson) | include "stardog.shellQuote" }} \
+                    {{ printf "        protocol: %s" ((.Values.backup.location.azure.protocol) | toString | toJson) | include "stardog.shellQuote" }} \
+                    {{ printf "        credentialsSecret: %s" ((.Values.backup.location.azure.credentialsSecret | default (printf "%s-restore-azure-secret" .Release.Name)) | toString | toJson) | include "stardog.shellQuote" }} \
+                    {{- end }}
+                    {{ printf "    timeoutSeconds: %s" (.Values.restore.timeoutSeconds | toString) | include "stardog.shellQuote" }} \
+                    '    safety:' \
+                    '      confirmEmptyVolumes: true' \
+                    > "${VERSIONED_FILE}.tmp" || metadata_failure
+                  mv "${VERSIONED_FILE}.tmp" "$VERSIONED_FILE" || metadata_failure
+                  cp "$VERSIONED_FILE" "${LATEST_FILE}.tmp" || metadata_failure
+                  mv "${LATEST_FILE}.tmp" "$LATEST_FILE" || metadata_failure
+                  echo "Restore values written to ${VERSIONED_FILE} and ${LATEST_FILE}"
+                  {{- end }}
+                  {{- end }}
+                  echo "Backup succeeded"
+                  printf 'Storage type: %s\n' "$STORAGE_TYPE"
+                  printf 'Storage location: %s\n' "$STORAGE_LOCATION"
+                  if [ -n "${BACKUP_ABSOLUTE_PATH:-}" ]; then
+                    printf 'Stardog backup path: %s\n' "$BACKUP_ABSOLUTE_PATH"
+                  fi
                   exit 0
               fi
           {{- if and (hasKey .Values "image") .Values.image.pullSecrets }}
@@ -126,6 +421,23 @@ spec:
           {{- if and (hasKey .Values "image") .Values.image.username .Values.image.password }}
           imagePullSecrets:
             - name: {{ .Release.Name }}-image-pull-secret
+          {{- end }}
+          {{- if or $autoNodeID (and .Values.backup.restoreMetadata.enabled (or .Values.backup.location.azure.enabled .Values.backup.location.persistentVolume.enabled)) }}
+          volumes:
+          {{- if $autoNodeID }}
+          - name: source-node-data
+            persistentVolumeClaim:
+              claimName: {{ include "sdcommon.pvcName" (dict "context" . "chart" "stardog" "withRelease" false) }}-{{ include "sdcommon.fullname" . }}-0
+              readOnly: true
+          {{- else }}
+          - name: backup-storage
+            persistentVolumeClaim:
+              {{- if .Values.backup.location.persistentVolume.enabled }}
+              claimName: {{ $backupClaim }}
+              {{- else }}
+              claimName: {{ include "sdcommon.pvcName" (dict "context" . "chart" "stardog" "id" "backup-azure") }}
+              {{- end }}
+          {{- end }}
           {{- end }}
 
 {{- end }}

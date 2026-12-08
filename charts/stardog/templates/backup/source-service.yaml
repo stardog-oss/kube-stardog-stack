@@ -1,0 +1,18 @@
+{{- if eq (include "stardog.autoBackupNodeId" .) "true" }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "sdcommon.fullname" . }}-backup-source
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "sdcommon.labels.standard" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  ports:
+    - port: {{ .Values.ports.server }}
+      targetPort: server
+      name: server
+  selector:
+    app: {{ include "sdcommon.fullname" . }}
+    statefulset.kubernetes.io/pod-name: {{ include "sdcommon.fullname" . }}-0
+{{- end }}

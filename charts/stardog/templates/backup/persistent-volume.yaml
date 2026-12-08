@@ -1,4 +1,5 @@
 {{- if and .Values.backup.enabled .Values.backup.location.azure.enabled }}
+{{- include "stardog.validateBackupStorageCredentials" . }}
 apiVersion: v1
 kind: PersistentVolume
 metadata:
@@ -27,11 +28,11 @@ spec:
     {{- end }}
   csi:
     driver: blob.csi.azure.com
-    volumeHandle: {{ .Values.backup.location.azure.accountName }}-{{ .Values.backup.location.azure.containerName }}
+    volumeHandle: {{ include "stardog.azureAccountName" (dict "context" . "azure" .Values.backup.location.azure "path" "backup.location.azure") }}-{{ .Values.backup.location.azure.containerName }}
     volumeAttributes: 
       containerName: {{ .Values.backup.location.azure.containerName }}
       protocol: {{ .Values.backup.location.azure.protocol }}
     nodeStageSecretRef:
-      name: {{ .Release.Name }}-backup-azure-secret
+      name: {{ .Values.backup.location.azure.credentialsSecret | default (printf "%s-backup-azure-secret" .Release.Name) }}
       namespace:  {{ .Release.Namespace }}
 {{- end }}

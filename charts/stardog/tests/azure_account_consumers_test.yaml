@@ -1,0 +1,32 @@
+suite: Resolved Azure account consumers
+values:
+  - values/values-stardog.yaml
+templates:
+  - backup/persistent-volume.yaml
+  - backup/job.yaml
+set:
+  backup.enabled: true
+  backup.cronjob.enabled: true
+  backup.location.azure.enabled: true
+  backup.location.azure.containerName: backups
+  backup.location.azure.credentialsSecret: azure-credentials
+  global.__secretFixtures:
+    - metadata:
+        name: azure-credentials
+      data:
+        accountname: c2VjcmV0YWNjb3VudA==
+tests:
+  - it: uses the resolved account for the PV identifier
+    template: backup/persistent-volume.yaml
+    asserts:
+      - equal:
+          path: spec.csi.volumeHandle
+          value: secretaccount-backups
+  - it: passes the resolved account to the backup job
+    template: backup/job.yaml
+    asserts:
+      - contains:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env
+          content:
+            name: AZURE_STORAGE_ACCOUNT
+            value: secretaccount

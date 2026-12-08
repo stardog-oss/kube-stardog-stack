@@ -7,7 +7,7 @@ dependencies:
   version: 1.0.6
 - name: stardog
   repository: file://charts/stardog
-  version: 4.3.1
+  version: 4.4.0
 - name: zookeeper
   repository: file://charts/zookeeper
   version: 1.1.2
@@ -20,5 +20,5 @@ dependencies:
 - name: cachetarget
   repository: file://charts/cachetarget
   version: 1.1.1
-digest: sha256:99b88c96320b51498c430ab7ca89b77dc076bef5ebb11ed6256513b6a478c850
-generated: "2026-11-24T11:16:11.007601-05:00"
+digest: sha256:1489a31288277e6b19551f56c611d261937f48796471388504b4ae9ac8106618
+generated: "2026-12-08T12:14:37.606105-05:00"
