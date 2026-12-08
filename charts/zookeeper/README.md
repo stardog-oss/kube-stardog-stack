@@ -96,6 +96,7 @@ paths:
   entrypoint: /opt/zookeeper/bin/entrypoint.sh
   data: /var/zookeeper/data
   datalog: /var/zookeeper/datalog
+```
 
 Disable persistence (uses emptyDir):
 
