@@ -45,6 +45,8 @@ helm -n "$NAMESPACE" upgrade "$RELEASE" ./stardog \
 
 Orphan-deleting only removes the StatefulSet controller object -- the running pods and PVCs are untouched, and the new StatefulSet adopts the existing pods (matching selector labels) without recreating them. Non-clustered installs (`cluster.enabled=false`) are unaffected and can upgrade normally with `helm upgrade`.
 
+For pod-level shell access and temporary Stardog safe startup, see [pod recovery](SAFE_MODE.md). Normal startup is unchanged unless recovery is explicitly requested.
+
 Configuration Parameters
 ------------------------
 
@@ -387,6 +389,8 @@ The chart does not currently support:
 
 Troubleshooting
 ---------------
+
+For a Stardog pod that cannot start, see [pod recovery: shell and safe modes](SAFE_MODE.md). The guide explains how to edit one pod's ConfigMap entry, restart that pod, inspect it in Bash, and return to normal startup.
 
 Basic connectivity checks (profile-style examples):
 

@@ -44,6 +44,10 @@ cluster:
 # docs/replica-cluster.md. Requires cluster.enabled and this cluster's OWN ZooKeeper (never point it
 # at the primary's ensemble). The replica's users, roles and passwords are replaced by the primary's
 # on the first sync, so admin.existingSecretName must hold the PRIMARY's admin password.
+# Optional name override only. Edit per-pod modes in the ConfigMap, not values.
+# Defaults to <Stardog StatefulSet name>-start-mode.
+startModeConfigMapName: ""
+
 replicaCluster:
   enabled: false
   # The first sync drops every database the primary does not have. Enabling replica mode on an

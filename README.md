@@ -437,6 +437,8 @@ For detailed configuration options for each component, see:
 
 ## Troubleshooting
 
+For a Stardog pod that cannot start, see [pod recovery: shell and safe modes](charts/stardog/SAFE_MODE.md). The guide explains how to edit one pod's ConfigMap entry, restart that pod, inspect it in Bash, and return to normal startup.
+
 ### FAQ: Microsoft Entra B2B guests can access Azure Portal but not Azure CLI
 
 When a user is invited as a Microsoft Entra B2B guest, the invite creates a
