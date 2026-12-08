@@ -325,13 +325,27 @@ spec:
                   VERSIONED_KEY="${METADATA_PREFIX}/backup-${BACKUP_ID}-values.yaml"
                   LATEST_KEY="${METADATA_PREFIX}/{{ .Values.backup.restoreMetadata.latestFileName }}"
                   RESTORE_VALUES_LENGTH="$(printf '%s\n' "$RESTORE_VALUES" | wc -c | tr -d ' ')"
+                  # Encode UTF-8 bytes as a URL path, retaining S3 directory separators.
+                  encode_s3_key() {
+                    local LC_ALL=C
+                    local key="$1" encoded="" char hex i
+                    for ((i = 0; i < ${#key}; i++)); do
+                      char="${key:i:1}"
+                      case "$char" in
+                        [a-zA-Z0-9.~_/-]) encoded+="$char" ;;
+                        *) printf -v hex '%%%02X' "'$char"; encoded+="$hex" ;;
+                      esac
+                    done
+                    printf '%s' "$encoded"
+                  }
                   for object_key in "$VERSIONED_KEY" "$LATEST_KEY"; do
-                    if ! printf '%s\n' "$RESTORE_VALUES" | curl --globoff --fail --silent --show-error \
+                    encoded_object_key="$(encode_s3_key "$object_key")"
+                    if ! printf '%s\n' "$RESTORE_VALUES" | curl --globoff --path-as-is --fail --silent --show-error \
                       --aws-sigv4 "aws:amz:${AWS_REGION}:s3" \
                       --user "${AWS_ACCESS_KEY_ID}:${AWS_SECRET_ACCESS_KEY}" \
                       --request PUT \
                       --header "Content-Length: ${RESTORE_VALUES_LENGTH}" \
-                      --data-binary @- "${S3_ENDPOINT}/${object_key}"; then
+                      --data-binary @- "${S3_ENDPOINT}/${encoded_object_key}"; then
                       echo "Backup succeeded, but restore metadata upload failed for s3://${AWS_BUCKET}/${object_key}" >&2
                       exit 1
                     fi
