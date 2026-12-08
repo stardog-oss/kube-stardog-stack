@@ -401,6 +401,10 @@ voicebox:
     PRODUCTION: 1
 ```
 
+## Backups
+
+See [Server backup procedures](docs/faq/run-server-backup.md) to choose between Helm-managed scheduled backups and on-demand backups using `stardog-admin`. The [backup FAQ index](docs/faq/README.md) links both workflows.
+
 ## Uninstalling
 
 ```bash
@@ -436,6 +440,14 @@ For detailed configuration options for each component, see:
 5. **Independent Charts**: Each component can still be deployed independently
 
 ## Troubleshooting
+
+Use the relevant guide for detailed checks and recovery steps:
+
+- [Stardog connectivity, diagnostics and pod recovery](charts/stardog/TROUBLESHOOTING.md)
+- [Replica clusters](docs/replica-cluster.md#troubleshooting)
+- [Azure Key Vault and CSI](docs/secret-management-keyvault.md#troubleshooting)
+- [Voicebox Bites](charts/voicebox/README.md#bites-service-troubleshooting)
+- [Kubernetes logs, events and shell commands](KUBECTL_QUICK_REFERENCE.md#4-troubleshooting-and-logs)
 
 ### FAQ: Microsoft Entra B2B guests can access Azure Portal but not Azure CLI
 
