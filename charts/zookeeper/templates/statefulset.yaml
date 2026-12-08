@@ -282,15 +282,19 @@ spec:
 
         {{- if not .Values.persistence.enabled }}
         - name: data
+          {{- if .Values.emptyDir.sizeLimit }}
           emptyDir:
-            {{- if .Values.emptyDir.sizeLimit }}
             sizeLimit: {{ .Values.emptyDir.sizeLimit | quote }}
-            {{- end }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
         - name: datalog
+          {{- if .Values.emptyDir.sizeLimit }}
           emptyDir:
-            {{- if .Values.emptyDir.sizeLimit }}
             sizeLimit: {{ .Values.emptyDir.sizeLimit | quote }}
-            {{- end }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
         {{- end }}
 
         {{- with .Values.extraVolumes }}

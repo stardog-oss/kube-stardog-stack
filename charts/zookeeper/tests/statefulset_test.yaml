@@ -504,3 +504,72 @@ tests:
           content:
             name: my-registry-secret
 
+  - it: should use custom init-container paths with a separate datalog PVC
+    set:
+      volumePermissions.enabled: true
+      persistence.enabled: true
+      persistence.datalog.enabled: true
+      paths:
+        data: /var/zookeeper/data
+        datalog: /var/zookeeper/datalog
+    asserts:
+      - equal:
+          path: spec.template.spec.initContainers[0].volumeMounts[0].name
+          value: data
+      - equal:
+          path: spec.template.spec.initContainers[0].volumeMounts[0].mountPath
+          value: /var/zookeeper/data
+      - equal:
+          path: spec.template.spec.initContainers[0].volumeMounts[1].name
+          value: datalog
+      - equal:
+          path: spec.template.spec.initContainers[0].volumeMounts[1].mountPath
+          value: /var/zookeeper/datalog
+      - isNull:
+          path: spec.template.spec.initContainers[0].volumeMounts[1].subPath
+      - matchRegex:
+          path: spec.template.spec.initContainers[0].command[2]
+          pattern: 'chown -R 1000:1000 "/var/zookeeper/data"'
+      - matchRegex:
+          path: spec.template.spec.initContainers[0].command[2]
+          pattern: 'chown -R 1000:1000 "/var/zookeeper/datalog"'
+
+  - it: should use custom init-container paths with emptyDir volumes
+    set:
+      volumePermissions.enabled: true
+      persistence.enabled: false
+      paths:
+        data: /var/zookeeper/data
+        datalog: /var/zookeeper/datalog
+    asserts:
+      - equal:
+          path: spec.template.spec.initContainers[0].volumeMounts[0].name
+          value: data
+      - equal:
+          path: spec.template.spec.initContainers[0].volumeMounts[0].mountPath
+          value: /var/zookeeper/data
+      - equal:
+          path: spec.template.spec.initContainers[0].volumeMounts[1].name
+          value: datalog
+      - equal:
+          path: spec.template.spec.initContainers[0].volumeMounts[1].mountPath
+          value: /var/zookeeper/datalog
+      - isNull:
+          path: spec.template.spec.initContainers[0].volumeMounts[1].subPath
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: data
+            emptyDir: {}
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: datalog
+            emptyDir: {}
+      - matchRegex:
+          path: spec.template.spec.initContainers[0].command[2]
+          pattern: 'chown -R 1000:1000 "/var/zookeeper/data"'
+      - matchRegex:
+          path: spec.template.spec.initContainers[0].command[2]
+          pattern: 'chown -R 1000:1000 "/var/zookeeper/datalog"'
+
