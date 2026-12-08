@@ -7,6 +7,9 @@ for a structured existing-PVC, S3, or Azure setup. For the complete destructive
 cluster recovery procedure, use
 [BACKUP_RESTORE_RUNBOOK.md](BACKUP_RESTORE_RUNBOOK.md).
 
+This guide consolidates every option available in the Helm chart to back up Stardog. All approaches rely on the same CronJob scaffold, so you can start with a single configuration block and then plug in the storage backend that fits your environment.
+=======
+The chart provides independent server and database backup jobs. `backup.*` configures server backups, including the existing Azure CSI storage option described in sections 1 through 3. `databaseBackup.*` configures individual database backups to an Azure Blob URL, described in section 4. Both can be enabled together.
 
 ## 1. Enable the Backup CronJob
 
