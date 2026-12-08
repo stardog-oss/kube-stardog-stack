@@ -20,6 +20,16 @@
 {{- if and $anyTlsEnabled .Values.tls.keystore.create (eq $tlsSecretName "") }}
   {{- fail "tls.sparql.enabled or tls.bi.enabled with tls.keystore.create=true requires a TLS secret (tls.*.secretName or certIssuer.secretName)." -}}
 {{- end }}
+{{- $startup := deepCopy .Values.startupProbe -}}
+{{- if .Values.cluster.enabled -}}
+{{- /* Each ZooKeeper attempt tries each endpoint with timeout 2, then sleeps 1.
+     Add that full wait to the server's configured startup-probe budget. */ -}}
+{{- $zkEndpoints := len (splitList "," $zkService) -}}
+{{- $zkWaitSeconds := mul (int .Values.waitForStartSeconds) (add 1 (mul 2 $zkEndpoints)) -}}
+{{- $period := max 1 (int $startup.periodSeconds) -}}
+{{- $extraFailures := div (add $zkWaitSeconds (sub $period 1)) $period -}}
+{{- $_ := set $startup "failureThreshold" (add (int $startup.failureThreshold) $extraFailures) -}}
+{{- end -}}
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
@@ -386,6 +396,10 @@ spec:
           }
           source /opt/stardog-recovery/start-wrapper.sh
           recovery_main
+        startupProbe:
+          exec:
+            command: [/bin/bash, /opt/stardog-recovery/recovery-probe.sh, startup, {{ max 1 (sub (int $startup.timeoutSeconds) 1) | quote }}]
+          {{- omit $startup "httpGet" "exec" "tcpSocket" "grpc" | toYaml | nindent 10 }}
         {{- range $kind := list "liveness" "readiness" }}
         {{ $kind }}Probe:
           exec:

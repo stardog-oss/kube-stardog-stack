@@ -67,3 +67,58 @@ tests:
       - notMatchRegex:
           path: data["start-wrapper.sh"]
           pattern: 'kubectl|serviceaccount/token'
+  - it: protects standalone server startup before ordinary liveness begins
+    template: statefulset.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].startupProbe
+          value:
+            exec:
+              command: [/bin/bash, /opt/stardog-recovery/recovery-probe.sh, startup, "2"]
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 60
+  - it: preserves all 300 ZooKeeper attempts before the server startup budget
+    template: statefulset.yaml
+    set:
+      cluster.enabled: true
+      cluster.replicaCount: 3
+      cluster.zookeeperService: zk:2181
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].startupProbe.failureThreshold
+          value: 240
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.initialDelaySeconds
+          value: 10
+  - it: accounts for every ZooKeeper endpoint and rounds up custom timing
+    template: statefulset.yaml
+    set:
+      cluster.enabled: true
+      cluster.zookeeperService: zk-0:2181,zk-1:2181,zk-2:2181
+      waitForStartSeconds: 7
+      startupProbe.periodSeconds: 10
+      startupProbe.timeoutSeconds: 4
+      startupProbe.failureThreshold: 4
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].startupProbe.failureThreshold
+          value: 9
+      - equal:
+          path: spec.template.spec.containers[0].startupProbe.exec.command
+          value: [/bin/bash, /opt/stardog-recovery/recovery-probe.sh, startup, "3"]
+  - it: preserves required TLS for normal startup health checks
+    template: statefulset.yaml
+    set:
+      tls.sparql.enabled: true
+      tls.sparql.required: true
+      tls.sparql.secretName: tls-fixture
+      tls.keystore.existingSecret: tls-fixture
+      tls.keystore.create: false
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: STARDOG_RECOVERY_TLS_REQUIRED, value: "true"}
+      - equal:
+          path: spec.template.spec.containers[0].startupProbe.exec.command[2]
+          value: startup

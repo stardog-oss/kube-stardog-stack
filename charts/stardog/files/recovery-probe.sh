@@ -5,8 +5,10 @@ IFS='|' read -r request mode phase child < "$root/state"
 # Recovery deliberately stays outside application Service endpoints. Liveness
 # checks the supervisor rather than requiring a server in shell/blocked mode.
 if [[ $mode != normal || $phase == stopping ]]; then
-  [[ ${1:-} == liveness ]]
-  exit
+  case ${1:-} in
+    startup|liveness) exit 0 ;;
+    *) exit 1 ;;
+  esac
 fi
 [[ $phase == running && -n $child ]] || exit 1
 kill -0 "$child" 2>/dev/null || exit 1

@@ -278,6 +278,14 @@ log4jConfig:
   content: |-
 
 
+# Server startup budget. HA automatically adds the full configured ZooKeeper wait
+# (waitForStartSeconds attempts, each with a 2s timeout per endpoint and a 1s pause).
+# Liveness and readiness checks start only after this startup probe succeeds.
+startupProbe:
+  periodSeconds: 5
+  timeoutSeconds: 3
+  failureThreshold: 60
+
 # Stardog liveness probe settings. Consider increasing initialDelaySeconds on clouds where
 # storage provisioning is slower. It is generally not required to modify periodSeconds and timeoutSeconds.
 livenessProbe:

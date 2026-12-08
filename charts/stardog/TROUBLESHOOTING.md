@@ -57,6 +57,27 @@ kubectl get gateway,tcproute,httproute -A
 
 ## Debug logging and crash inspection
 
+### Slow ZooKeeper or server startup
+
+A startup probe protects normal initialization before liveness and readiness checks
+begin. `startupProbe.failureThreshold` multiplied by `startupProbe.periodSeconds`
+sets the server initialization budget (about five minutes by default). For HA,
+the chart automatically adds the full ZooKeeper wait: `waitForStartSeconds`
+attempts, with a two-second timeout per endpoint and a one-second pause per attempt.
+The startup probe checks `/admin/alive`; after it succeeds, ordinary liveness and
+readiness settings apply. Increase the server startup budget for slower storage:
+
+```yaml
+startupProbe:
+  periodSeconds: 5
+  timeoutSeconds: 3
+  failureThreshold: 120
+```
+
+With the umbrella chart, nest these values under `stardog:`. Shell and safe modes
+pass the startup probe so that shell access remains available; their readiness
+checks continue to exclude the pod from application traffic.
+
 ### Inspect a crash
 
 ```yaml
