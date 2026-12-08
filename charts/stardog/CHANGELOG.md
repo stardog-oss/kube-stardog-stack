@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- Protect normal server initialization with a recovery-aware startup probe; include the configured per-endpoint ZooKeeper wait in the HA startup budget before enabling liveness checks.
+- SAT-895: add a fixed startup wrapper with per-pod modes selected through a ConfigMap and applied on pod restart; default to normal startup and support shell or isolated Stardog safe mode with recovery-aware probes.
 - Preserve default file-based server-backup replication while rejecting HTTP/HTTPS replication for Azure database backups; reject duplicate databases per schedule, and honor required SPARQL TLS with SSL Service exposure and verified JVM certificate trust in backup pods.
 - SAT-715: add independent Azure Blob URL database backups under `databaseBackup.*`, with multiple schedules, per-schedule database lists or discovery, existing Secret credentials, and a shared runner for future S3/GCP support. Preserve existing server backups and Azure CSI resources.
 - Give each database backup pod its own destination prefix so repeated Azure backups and retries do not collide with existing blobs. Validate Azure backup and restore against Stardog 12.2.0 in the serge sandbox.

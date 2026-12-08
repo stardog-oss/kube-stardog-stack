@@ -234,14 +234,14 @@ tests:
         path: spec.template.spec.containers[0].livenessProbe.initialDelaySeconds
         value: 10
     - equal:
-        path: spec.template.spec.containers[0].livenessProbe.httpGet.path
-        value: "/admin/alive"
+        path: spec.template.spec.containers[0].livenessProbe.exec.command
+        value: [/bin/bash, /opt/stardog-recovery/recovery-probe.sh, liveness, "2"]
     - equal:
         path: spec.template.spec.containers[0].readinessProbe.initialDelaySeconds
         value: 20
     - equal:
-        path: spec.template.spec.containers[0].readinessProbe.httpGet.path
-        value: "/admin/healthcheck"
+        path: spec.template.spec.containers[0].readinessProbe.exec.command
+        value: [/bin/bash, /opt/stardog-recovery/recovery-probe.sh, readiness, "2"]
 
 - it: should render vault-friendly envFrom and extraEnv entries
   set:

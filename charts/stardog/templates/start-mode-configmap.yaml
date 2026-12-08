@@ -1,0 +1,18 @@
+{{- $name := include "stardog.startModeConfigMapName" . }}
+{{- $existing := lookup "v1" "ConfigMap" .Release.Namespace $name | default (dict) }}
+{{- $modes := deepCopy (default (dict) $existing.data) }}
+{{- range $ordinal := until (int .Values.cluster.replicaCount) }}
+{{- $pod := printf "%s-%d" (include "sdcommon.fullname" $) $ordinal }}
+{{- if not (hasKey $modes $pod) }}
+{{- $_ := set $modes $pod "normal" }}
+{{- end }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "sdcommon.labels.standard" . | nindent 4 }}
+data:
+  {{- $modes | toYaml | nindent 2 }}

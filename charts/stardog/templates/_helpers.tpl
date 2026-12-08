@@ -687,3 +687,9 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end -}}
 {{- $payload | toJson | sha256sum -}}
 {{- end -}}
+
+
+{{/* Modes are operational ConfigMap data, not Helm release settings. */}}
+{{- define "stardog.startModeConfigMapName" -}}
+{{- default (printf "%s-start-mode" (include "sdcommon.fullname" .)) .Values.startModeConfigMapName -}}
+{{- end -}}
