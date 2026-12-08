@@ -663,8 +663,11 @@ backup:
       enabled: false
       backupDir: "stardog-backups" # directory for the backup
       customStorageClass: "" # Custom storage class
-      customPersitentVolume: "" # Custom persistent volume
-      customPersitentVolumeClaim: "" # Custom persistent volume claim
+      customPersistentVolume: "" # Custom persistent volume
+      customPersistentVolumeClaim: "" # Custom persistent volume claim
+      # Deprecated misspellings retained for backwards compatibility.
+      customPersitentVolume: ""
+      customPersitentVolumeClaim: ""
 
 
 # The JWT configuration will be automatically generated from the below variables
