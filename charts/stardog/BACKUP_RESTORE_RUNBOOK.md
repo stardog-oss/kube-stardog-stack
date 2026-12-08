@@ -33,7 +33,7 @@ the environment.
 ```bash
 export NAMESPACE="stardog"
 export RELEASE="sd-stack"
-export CHART="./dist/1.5.0/kube-stardog-stack-1.5.0.tgz"
+export CHART="./dist/1.6.0/kube-stardog-stack-1.6.0.tgz"
 export VALUES="doc/private-notes/values/backup_restore_values.yaml"
 ```
 

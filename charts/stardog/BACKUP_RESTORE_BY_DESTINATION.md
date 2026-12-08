@@ -20,7 +20,7 @@ Set the variables used in this guide:
 ```bash
 export NAMESPACE="stardog"
 export RELEASE="sd-stack"
-export CHART="./dist/1.5.0/kube-stardog-stack-1.5.0.tgz"
+export CHART="./dist/1.6.0/kube-stardog-stack-1.6.0.tgz"
 export ENV_VALUES="environment-values.yaml"
 ```
 
