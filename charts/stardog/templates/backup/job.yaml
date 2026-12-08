@@ -1,6 +1,7 @@
 
 {{- if and .Values.backup.enabled .Values.backup.cronjob.enabled (or (ne (include "stardog.replicaClusterEnabled" .) "true") .Values.replicaCluster.backup.allow) }}
 {{- $s3 := include "stardog.backupS3Config" . | fromJson -}}
+{{- $backupClaim := coalesce .Values.backup.location.persistentVolume.customPersistentVolumeClaim .Values.backup.location.persistentVolume.customPersitentVolumeClaim -}}
 {{- $autoNodeID := eq (include "stardog.autoBackupNodeId" .) "true" -}}
 {{- include "stardog.validateBackupStorageCredentials" . }}
 {{- $backendCount := 0 -}}
@@ -119,7 +120,7 @@ spec:
             - name: BACKUP_DIRECTORY
               value: {{ .Values.backup.location.persistentVolume.backupDir | quote }}
             - name: BACKUP_PVC
-              value: {{ .Values.backup.location.persistentVolume.customPersitentVolumeClaim | quote }}
+              value: {{ $backupClaim | quote }}
             {{- end }}
             {{- if $s3.enabled }}
             - name: AWS_ACCESS_KEY_ID
@@ -382,7 +383,7 @@ spec:
                     '    source:' \
                     {{- if .Values.backup.location.persistentVolume.enabled }}
                     '      type: persistentVolume' \
-                    {{ printf "      existingClaim: %s" ((.Values.backup.location.persistentVolume.customPersitentVolumeClaim) | toString | toJson) | include "stardog.shellQuote" }} \
+                    {{ printf "      existingClaim: %s" ($backupClaim | toString | toJson) | include "stardog.shellQuote" }} \
                     {{- else }}
                     '      type: azure' \
                     {{- end }}
@@ -432,7 +433,7 @@ spec:
           - name: backup-storage
             persistentVolumeClaim:
               {{- if .Values.backup.location.persistentVolume.enabled }}
-              claimName: {{ .Values.backup.location.persistentVolume.customPersitentVolumeClaim }}
+              claimName: {{ $backupClaim }}
               {{- else }}
               claimName: {{ include "sdcommon.pvcName" (dict "context" . "chart" "stardog" "id" "backup-azure") }}
               {{- end }}

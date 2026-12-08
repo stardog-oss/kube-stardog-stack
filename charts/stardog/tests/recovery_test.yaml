@@ -1,0 +1,124 @@
+suite: Per-pod ConfigMap recovery
+set:
+  global.skipSecretValidation: true
+  cluster.enabled: false
+  cluster.replicaCount: 1
+templates:
+  - start-mode-configmap.yaml
+  - recovery-configmap.yaml
+  - statefulset.yaml
+tests:
+  - it: initializes one normal entry for each pod
+    template: start-mode-configmap.yaml
+    set:
+      cluster.replicaCount: 3
+    asserts:
+      - equal:
+          path: data
+          value:
+            stardog-RELEASE-NAME-0: normal
+            stardog-RELEASE-NAME-1: normal
+            stardog-RELEASE-NAME-2: normal
+  - it: mounts the configured mode map without a subPath or annotation controller
+    template: statefulset.yaml
+    set:
+      startModeConfigMapName: stardog-start-mode
+    asserts:
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: stardog-recovery-control
+            configMap:
+              name: stardog-start-mode
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: stardog-recovery-control
+            mountPath: /etc/stardog-start-mode
+            readOnly: true
+      - notExists:
+          path: spec.template.metadata.annotations["stardog.com/start-mode"]
+  - it: creates the same configured map name
+    template: start-mode-configmap.yaml
+    set:
+      startModeConfigMapName: stardog-start-mode
+    asserts:
+      - equal:
+          path: metadata.name
+          value: stardog-start-mode
+  - it: keeps liveness and readiness recovery aware
+    template: statefulset.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.exec.command
+          value: [/bin/bash, /opt/stardog-recovery/recovery-probe.sh, liveness, "2"]
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.exec.command
+          value: [/bin/bash, /opt/stardog-recovery/recovery-probe.sh, readiness, "2"]
+  - it: packages the fixed wrapper with safe-mode loopback binding
+    template: recovery-configmap.yaml
+    asserts:
+      - matchRegex:
+          path: data["start-wrapper.sh"]
+          pattern: 'stardog_start --safe --bind 127.0.0.1'
+      - matchRegex:
+          path: data["start-wrapper.sh"]
+          pattern: 'Read once'
+      - notMatchRegex:
+          path: data["start-wrapper.sh"]
+          pattern: 'kubectl|serviceaccount/token'
+  - it: protects standalone server startup before ordinary liveness begins
+    template: statefulset.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].startupProbe
+          value:
+            exec:
+              command: [/bin/bash, /opt/stardog-recovery/recovery-probe.sh, startup, "2"]
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 60
+  - it: preserves all 300 ZooKeeper attempts before the server startup budget
+    template: statefulset.yaml
+    set:
+      cluster.enabled: true
+      cluster.replicaCount: 3
+      cluster.zookeeperService: zk:2181
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].startupProbe.failureThreshold
+          value: 240
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.initialDelaySeconds
+          value: 10
+  - it: accounts for every ZooKeeper endpoint and rounds up custom timing
+    template: statefulset.yaml
+    set:
+      cluster.enabled: true
+      cluster.zookeeperService: zk-0:2181,zk-1:2181,zk-2:2181
+      waitForStartSeconds: 7
+      startupProbe.periodSeconds: 10
+      startupProbe.timeoutSeconds: 4
+      startupProbe.failureThreshold: 4
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].startupProbe.failureThreshold
+          value: 9
+      - equal:
+          path: spec.template.spec.containers[0].startupProbe.exec.command
+          value: [/bin/bash, /opt/stardog-recovery/recovery-probe.sh, startup, "3"]
+  - it: preserves required TLS for normal startup health checks
+    template: statefulset.yaml
+    set:
+      tls.sparql.enabled: true
+      tls.sparql.required: true
+      tls.sparql.secretName: tls-fixture
+      tls.keystore.existingSecret: tls-fixture
+      tls.keystore.create: false
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: STARDOG_RECOVERY_TLS_REQUIRED, value: "true"}
+      - equal:
+          path: spec.template.spec.containers[0].startupProbe.exec.command[2]
+          value: startup

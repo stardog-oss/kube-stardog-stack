@@ -1,6 +1,8 @@
 # Stardog Backup Guide
 
-The chart provides independent server and database backup jobs. `backup.*` configures server backups, including the existing Azure CSI storage option described in sections 1 through 3. `databaseBackup.*` configures individual database backups to an Azure Blob URL, described in section 4. Both can be enabled together.
+The chart provides independent server and database backup jobs. `backup.*` configures server backups, including the existing Azure CSI storage option described in sections 1 through 3. `databaseBackup.*` configures individual database backups to Azure Blob or S3 URLs, described in sections 4 and 5. Both can be enabled together.
+
+The Stardog product documentation is authoritative for backup capabilities, supported storage, requirements and limitations for your deployed Stardog version. Consult the [database backup documentation](https://docs.stardog.com/operating-stardog/database-administration/backup-and-restore) and [server backup documentation](https://docs.stardog.com/operating-stardog/server-administration/backup-and-restore). This guide explains Helm configuration; compatibility expectations here do not extend the product's documented support.
 
 Start with [BACKUP_RESTORE_BY_DESTINATION.md](BACKUP_RESTORE_BY_DESTINATION.md)
 for a structured existing-PVC, S3, or Azure setup. For the complete destructive
@@ -116,7 +118,9 @@ backup:
 
 ## 3. Supported Storage Targets
 
-### AWS S3
+### AWS S3 (server backups)
+
+S3-compatible storage, including MinIO, is not supported as a direct S3 destination for server backups. Use AWS S3 for this backend. See the authoritative [Stardog S3 server backup documentation](https://docs.stardog.com/operating-stardog/server-administration/backup-and-restore#backup-to-s3), which explicitly excludes on-premises S3 clones. The database-backup compatibility described in [section 5](#5-database-backups-to-s3-urls) applies to database backups only.
 
 Recommended: create a dedicated Secret using the original S3 Secret schema,
 then reference it:
@@ -169,7 +173,7 @@ backup:
   location:
     persistentVolume:
       enabled: true
-      customPersitentVolumeClaim: <PVC_NAME>
+      customPersistentVolumeClaim: <PVC_NAME>
 ```
 
 To let the chart create the PVC, provide the StorageClass and PersistentVolume it should bind to:
@@ -180,8 +184,10 @@ backup:
     persistentVolume:
       enabled: true
       customStorageClass: <STORAGE_CLASS>
-      customPersitentVolume: <PERSISTENT_VOLUME>
+      customPersistentVolume: <PERSISTENT_VOLUME>
 ```
+
+The misspelled keys `customPersitentVolume` and `customPersitentVolumeClaim` remain supported for backward compatibility and are deprecated. Use the correctly spelled `customPersistentVolume` and `customPersistentVolumeClaim` keys in new values files. If both claim keys are set, the correctly spelled claim key takes precedence. When either legacy key is used, Helm includes a deprecation warning in the rendered StatefulSet output and install/upgrade notes. The misspelled keys will be removed in a future chart release.
 
 Ensure the storage supports `ReadWriteMany` access and size it appropriately for your retention plan.
 
@@ -444,6 +450,83 @@ For private certificates, the Job initializes a JVM trust store from the standar
 
 Use `stardog-admin db restore` with the full database backup URL and an appropriate SAS token to restore a database, following [Stardog's restore instructions](https://docs.stardog.com/operating-stardog/database-administration/backup-and-restore#restore-from-azure-blob-storage). The Azure backup URL points to `<prefix>/<pod-name>/<database>?<SAS-token>`. Inspect the Blob directory containing `backup.metadata.bk`; do not use the shared root prefix. Restore is an operator action and is not run by this chart.
 
+## 5. Database Backups to S3 URLs
+
+S3 uses the same database discovery, explicit selection, multiple schedules, per-pod destination prefixes, TLS connection to Stardog, and failure reporting as Azure. Select `databaseBackup.location.provider: s3` and reference a Secret containing the complete destination URL. The Azure destination Secret is not required in S3 mode. Existing server backups under `backup.location.s3` remain independent.
+
+```yaml
+databaseBackup:
+  enabled: true
+  credentialsSecret: database-backup-user # Stardog username/password, as in section 4.
+  location:
+    provider: s3
+    s3:
+      existingSecretName: s3-database-backup
+      existingSecretKey: url
+  cronjob:
+    enabled: true
+    timeZone: America/Toronto
+  schedules:
+    - name: daily
+      schedule: "0 1 * * *"
+      databases: [database1]
+    - name: weekly-all
+      schedule: "0 3 * * 0"
+      databases: []
+```
+
+Nest this block under `stardog:` for the umbrella chart. Create the Stardog user and credential Secret as described in section 4. The destination Secret's `url` key follows [Stardog's S3 URL syntax](https://docs.stardog.com/operating-stardog/database-administration/backup-and-restore#backup-to-s3):
+
+```text
+s3:///<bucket>/<prefix>?region=<region>&AWS_ACCESS_KEY_ID=<encoded-access-key>&AWS_SECRET_ACCESS_KEY=<encoded-secret-key>
+```
+
+For AWS S3, the authority is empty: use three slashes before the bucket. Create the bucket first and grant the credentials access to its backup prefix. Store the full URL in an existing Kubernetes Secret in the release namespace; the chart does not render the access/secret keys into values, scripts or pod logs. Both keys must be present together and non-empty. The runner rejects partial credentials, duplicate region/credential parameters, whitespace and URL fragments before calling Stardog.
+
+Percent-encode each key value and prefix path segment separately, especially `+`, `/`, `=`, `&`, spaces and non-ASCII bytes. For example, a secret containing `a+b/c=d&x` becomes `a%2Bb%2Fc%3Dd%26x`. Do not encode the entire URL or encode an already encoded value again. The runner preserves these encoded values exactly and passes the final URL as one argument. Keep `region` as a non-empty lowercase region identifier, for example `us-east-1`.
+
+### S3-compatible endpoints
+
+In principle, database backup and restore should work with any S3-compatible storage that implements the required S3 APIs and meets Stardog's endpoint and transport requirements. Only MinIO has been tested with this chart's S3-compatible database-backup path; other implementations have not been validated. This is an expectation of compatibility, not a guarantee of product support. The [Stardog S3 database backup documentation](https://docs.stardog.com/operating-stardog/database-administration/backup-and-restore#backup-to-s3) and [S3 database restore documentation](https://docs.stardog.com/operating-stardog/database-administration/backup-and-restore#restore-from-s3) remain authoritative for supported behavior and limitations.
+
+This compatibility expectation does not apply to [S3 server backups](#aws-s3-server-backups), which do not support S3-compatible storage.
+
+For a custom S3-compatible endpoint, include its hostname and explicit port in the authority:
+
+```text
+s3://minio.example.internal:9000/<bucket>/<prefix>?region=us-east-1&AWS_ACCESS_KEY_ID=<encoded-access-key>&AWS_SECRET_ACCESS_KEY=<encoded-secret-key>
+```
+
+The endpoint must be reachable from the Stardog server nodes. The inspected Stardog S3 implementation uses HTTP for custom endpoints; this URL does not configure HTTPS to that storage service. Use this mode only where that transport is appropriate. The CronJob's connection to Stardog still honors required SPARQL TLS independently.
+
+### IAM roles on the Stardog server
+
+Stardog documents instance-role S3 database backup and restore support starting in **9.1**. For that mode, omit both URL credential parameters:
+
+```text
+s3:///<bucket>/<prefix>?region=us-east-1
+```
+
+The Stardog server performs the S3 calls. Its EC2 instance profile must provide the required bucket/prefix permissions and its metadata service must be accessible to the server process. Assigning a role only to the CronJob will not authenticate the backup writer.
+
+The inspected S3 implementation uses `InstanceProfileCredentialsProvider` when keys are absent, rather than the SDK's general default credential chain. Do not assume environment credentials, IRSA/web-identity tokens, EKS Pod Identity or a shared credentials file will work with that version. Verify the deployed Stardog version's credential provider before using a different runtime identity mechanism. This storage identity is separate from JWT/service-principal authentication to Stardog.
+
+Explicit URL keys take precedence over the instance role; invalid supplied keys do not fall back to IAM. The documented key pair uses basic access credentials. The runner rejects `AWS_SESSION_TOKEN` because the inspected server URL parser does not construct session credentials. This chart does not mint or rotate AWS credentials.
+
+### Replication, retention and restore
+
+With the default `pack.backups.replicated.scheme=file`, an `s3://` database backup runs on one receiving server node while file-based server backups can still replicate. The chart rejects an explicit `s3` replication scheme in cluster mode, which would make multiple nodes write the same destination, and rejects ambiguous assignments. It does not change server configuration automatically.
+
+The final destination is `<prefix>/<backup-pod-name>/<database>/...`. Use an S3 lifecycle policy to retain or expire old runs. To restore a database, point `stardog-admin db restore` at the database directory, using a credential-bearing URL or the server instance role as appropriate:
+
+```bash
+stardog-admin --server "$STARDOG_SERVER" db restore \
+  -u "$STARDOG_USERNAME" -p "$STARDOG_PASSWORD" \
+  -n restored_database -- "$S3_DATABASE_BACKUP_URL"
+```
+
+`S3_DATABASE_BACKUP_URL` has the form `s3:///<bucket>/<prefix>/<backup-pod-name>/<database>?region=...`, with encoded credentials appended if needed. Follow [Stardog's S3 restore instructions](https://docs.stardog.com/operating-stardog/database-administration/backup-and-restore#restore-from-s3); restore permissions differ from the backup user's permissions. Keep shell tracing off when handling the URL.
+
 ### Provider extensions
 
-SAT-715 implements `databaseBackup.location.provider: azure`. S3 and GCP database backup support are separate follow-ups; neither value is accepted yet. Provider validation and credential injection are separate from the shared database selection, scheduling and `db backup --to` runner. S3 can add its documented URL and optional IAM authentication; GCP additionally needs its credentials file mounted on the Stardog server nodes at the path referenced by `GOOGLE_APPLICATION_CREDENTIALS`. A file mounted only in the CronJob would not be sufficient. These extensions do not require changing the server backup configuration or the schedule format.
+SAT-715 supplies Azure and the shared framework; SAT-913 adds S3. GCP is tracked in SAT-914 and is not accepted as a provider yet. GCP will additionally need its credentials file mounted on the Stardog server nodes at the path referenced by `GOOGLE_APPLICATION_CREDENTIALS`; mounting it only in the CronJob would not be sufficient. Provider-specific validation and credential injection stay separate from schedules and the database loop.

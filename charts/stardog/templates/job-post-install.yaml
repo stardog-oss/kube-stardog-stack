@@ -101,3 +101,6 @@ spec:
             - key: {{ ternary .Values.admin.existingSecretKey "password" (ne .Values.admin.existingSecretName "") }}
               path: adminpw
               mode: 444
+      {{- with include "sdcommon.podScheduling" . }}
+        {{- . | nindent 6 }}
+      {{- end }}

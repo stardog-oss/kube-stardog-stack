@@ -843,3 +843,8 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- $s3 := include "stardog.backupS3Config" . | fromJson -}}
 {{- and .Values.backup.enabled .Values.backup.cronjob.enabled .Values.backup.restoreMetadata.enabled $s3.enabled (eq (trim (default "" .Values.backup.restoreMetadata.s3NodeId)) "") (or (ne (include "stardog.replicaClusterEnabled" .) "true") .Values.replicaCluster.backup.allow) -}}
 {{- end -}}
+
+{{/* Modes are operational ConfigMap data, not Helm release settings. */}}
+{{- define "stardog.startModeConfigMapName" -}}
+{{- default (printf "%s-start-mode" (include "sdcommon.fullname" .)) .Values.startModeConfigMapName -}}
+{{- end -}}

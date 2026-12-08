@@ -441,6 +441,14 @@ For detailed configuration options for each component, see:
 
 ## Troubleshooting
 
+Use the relevant guide for detailed checks and recovery steps:
+
+- [Stardog connectivity, diagnostics and pod recovery](charts/stardog/TROUBLESHOOTING.md)
+- [Replica clusters](docs/replica-cluster.md#troubleshooting)
+- [Azure Key Vault and CSI](docs/secret-management-keyvault.md#troubleshooting)
+- [Voicebox Bites](charts/voicebox/README.md#bites-service-troubleshooting)
+- [Kubernetes logs, events and shell commands](KUBECTL_QUICK_REFERENCE.md#4-troubleshooting-and-logs)
+
 ### FAQ: Microsoft Entra B2B guests can access Azure Portal but not Azure CLI
 
 When a user is invited as a Microsoft Entra B2B guest, the invite creates a

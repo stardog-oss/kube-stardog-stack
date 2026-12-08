@@ -61,7 +61,7 @@ tests:
         pack.backups.replicated.scheme=https
     asserts:
       - failedTemplate:
-          errorMessage: Azure database backups require an unambiguous pack.backups.replicated.scheme assignment in stardogProperties.
+          errorMessage: Remote database backups require an unambiguous pack.backups.replicated.scheme assignment in stardogProperties.
   - it: ignores commented replication settings and keeps the default
     set:
       cluster.enabled: true
@@ -303,10 +303,10 @@ tests:
             - name: RELEASE-NAME-image-pull-secret
   - it: rejects providers reserved for future tickets
     set:
-      databaseBackup.location.provider: s3
+      databaseBackup.location.provider: gcp
     asserts:
       - failedTemplate:
-          errorMessage: "databaseBackup.location.provider must be azure; S3 and GCP database backups are not implemented yet."
+          errorMessage: "databaseBackup.location.provider must be azure or s3; GCP database backups are not implemented yet."
   - it: requires Stardog credentials
     set:
       databaseBackup.credentialsSecret: ""

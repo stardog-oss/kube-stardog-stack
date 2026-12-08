@@ -21,11 +21,25 @@
 {{- if and $anyTlsEnabled .Values.tls.keystore.create (eq $tlsSecretName "") }}
   {{- fail "tls.sparql.enabled or tls.bi.enabled with tls.keystore.create=true requires a TLS secret (tls.*.secretName or certIssuer.secretName)." -}}
 {{- end }}
+{{- $startup := deepCopy .Values.startupProbe -}}
+{{- if .Values.cluster.enabled -}}
+{{- /* Each ZooKeeper attempt tries each endpoint with timeout 2, then sleeps 1.
+     Add that full wait to the server's configured startup-probe budget. */ -}}
+{{- $zkEndpoints := len (splitList "," $zkService) -}}
+{{- $zkWaitSeconds := mul (int .Values.waitForStartSeconds) (add 1 (mul 2 $zkEndpoints)) -}}
+{{- $period := max 1 (int $startup.periodSeconds) -}}
+{{- $extraFailures := div (add $zkWaitSeconds (sub $period 1)) $period -}}
+{{- $_ := set $startup "failureThreshold" (add (int $startup.failureThreshold) $extraFailures) -}}
+{{- end -}}
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
   name: {{ include "sdcommon.fullname" . }}
   namespace: {{ .Release.Namespace }}
+  {{- if and .Values.backup.enabled .Values.backup.location.persistentVolume.enabled (or .Values.backup.location.persistentVolume.customPersitentVolume .Values.backup.location.persistentVolume.customPersitentVolumeClaim) }}
+  annotations:
+    stardog.com/deprecation-warning: "customPersitentVolume and customPersitentVolumeClaim are deprecated. Use customPersistentVolume and customPersistentVolumeClaim."
+  {{- end }}
   labels:
     {{ include "sdcommon.labels.standard" . | nindent 4 }}
 spec:
@@ -49,6 +63,7 @@ spec:
       annotations:
         checksum/config: {{ include "stardog.configmapChecksum" . }}
         checksum/secret: {{ include "stardog.secretChecksum" . }}
+        checksum/recovery: {{ printf "%s%s" (.Files.Get "files/start-wrapper.sh") (.Files.Get "files/recovery-probe.sh") | sha256sum }}
         {{- with .Values.podAnnotations }}
           {{- toYaml . | nindent 8 }}
         {{- end }}
@@ -226,9 +241,6 @@ spec:
           {{- if $truststoreEnabled }}
           generateTruststore "$TRUSTSTORE_NAME" "$TRUSTSTORE_PASS" "$TRUSTSTORE_SOURCE_PASS" "${TRUSTSTORE_CA_PATH:-}"
           {{- end }}
-          {{- if .Values.cluster.enabled }}
-          checkZKReadiness "${ZK_SERVICE}" "${ZK_MAX_ATTEMPTS}"
-          {{- end }}
         {{- if or $anyTlsEnabled $truststoreEnabled }}
         volumeMounts:
           - name: stardog-keystore
@@ -261,6 +273,14 @@ spec:
           {{- toYaml . | nindent 10}}
         {{- end }}
         volumeMounts:
+        - name: stardog-recovery-scripts
+          mountPath: /opt/stardog-recovery
+          readOnly: true
+        - name: stardog-recovery-control
+          mountPath: /etc/stardog-start-mode
+          readOnly: true
+        - name: stardog-recovery-state
+          mountPath: /var/run/stardog-recovery
 {{ include "sdcommon.stardogBaseVolumeMounts" (dict "home" .Values.stardogHome "fullname" (include "sdcommon.fullname" .) "pvcName" (include "sdcommon.pvcName" (dict "context" . "chart" "stardog" "withRelease" false)) "tmpDirLocal" $tmpDirLocal "tmpDirPath" $tmpDirPath "propertiesPath" "/etc/stardog-conf/stardog.properties" "logPath" "/var/opt/stardog/log4j2.xml") | indent 8 }}
         - name: {{ include "sdcommon.fullname" . }}-password
           mountPath: /etc/stardog-password
@@ -363,6 +383,12 @@ spec:
             {{- end }}
         - name: LICENSE_NAME
           value: {{ .Release.Namespace }}
+        - name: STARDOG_RECOVERY_CLUSTERED
+          value: {{ or .Values.cluster.enabled $replicaCluster | quote }}
+        - name: STARDOG_RECOVERY_TLS_REQUIRED
+          value: {{ $sparqlTlsRequired | quote }}
+        - name: STARDOG_RECOVERY_STOP_SECONDS
+          value: {{ max 1 (sub (int .Values.terminationGracePeriodSeconds) 10) | quote }}
         - name: PATH
           value: "/opt/stardog/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
         {{- range $key, $value := .Values.environmentVariables }}
@@ -380,73 +406,96 @@ spec:
         - /bin/bash
         - -c
         - |
-          set -ex
-          {{ .Files.Get "files/utils.sh" | indent 10 }}
-          make_temp ${STARDOG_TMP_PATH}
-          SRC_PROPS=/etc/stardog-conf/stardog.properties
-          if [ -f "${SRC_PROPS}" ]; then
-            SRC_REAL=$(readlink -f "${SRC_PROPS}" 2>/dev/null || echo "${SRC_PROPS}")
-            DEST_REAL=$(readlink -f "${STARDOG_PROPERTIES}" 2>/dev/null || echo "${STARDOG_PROPERTIES}")
-            if [ "${SRC_REAL}" != "${DEST_REAL}" ]; then
-              cp "${SRC_PROPS}" "${STARDOG_PROPERTIES}"
+          stardog_start() {
+            set -ex
+            {{- if .Values.cluster.enabled }}
+            if [[ ${STARDOG_RECOVERY_ACTIVE_MODE:-normal} == normal ]]; then
+              {{ .Files.Get "files/pre-hook-script.sh" | indent 12 }}
+              checkZKReadiness {{ include "stardog.shellQuote" $zkService }} {{ .Values.waitForStartSeconds }} || exit 1
             fi
-          fi
-          {{- if $replicaCluster }}
-          # Replica mode: the properties file will hold the primary's password, so it lives on a
-          # memory-backed volume, readable by Stardog only. Remove the copy older chart versions
-          # left on the data volume so nobody inspects a stale file.
-          chmod 600 "${STARDOG_PROPERTIES}"
-          rm -f "${STARDOG_HOME}/stardog.properties"
-          {{- end }}
-          mkdir -p ${DJL_CACHE_DIR}
-          ln -sfn /var/opt/djl/pytorch ${DJL_CACHE_DIR}/pytorch
-          {{- if .Values.backup.enabled }}
-          echo "backup.location=${STARDOG_HOME}/backups/${BACKUP_LOCATION}/${RELEASE_NAME}/${NODE_NAME}" >> ${STARDOG_PROPERTIES}
-          {{- end }}
-          {{- if .Values.cluster.enabled }}
-          echo "pack.node.address=${NODE_NAME}.{{ include "stardog.headlessServiceName" . }}.${POD_NAMESPACE}.svc.{{ .Values.clusterDomain }}:${PORT}" >> ${STARDOG_PROPERTIES}
-          {{- end }}
-          {{- if $replicaCluster }}
-          {{- $replicaUserFile := include "stardog.replicaUsernameFile" . }}
-          # Append the primary's credentials with tracing off, so they never reach the pod log.
-          # Values are escaped for java.util.Properties; newlines and non-ASCII are rejected.
-          { set +x; } 2>/dev/null
-          replica_credential() {
-            local v
-            v="$(cat "$1")" || { echo "Cannot read replica credential file $1" >&2; return 1; }
-            case "$v" in *$'\n'*) echo "Replica credential file $1 contains a newline" >&2; return 1;; esac
-            if printf '%s' "$v" | LC_ALL=C grep -q '[^ -~]'; then
-              echo "Replica credential file $1 contains non-printable or non-ASCII characters" >&2
-              return 1
+            {{- end }}
+            {{ .Files.Get "files/utils.sh" | indent 10 }}
+            make_temp ${STARDOG_TMP_PATH}
+            SRC_PROPS=/etc/stardog-conf/stardog.properties
+            if [ -f "${SRC_PROPS}" ]; then
+              SRC_REAL=$(readlink -f "${SRC_PROPS}" 2>/dev/null || echo "${SRC_PROPS}")
+              DEST_REAL=$(readlink -f "${STARDOG_PROPERTIES}" 2>/dev/null || echo "${STARDOG_PROPERTIES}")
+              if [ "${SRC_REAL}" != "${DEST_REAL}" ]; then
+                cp "${SRC_PROPS}" "${STARDOG_PROPERTIES}"
+              fi
             fi
-            printf '%s' "$v" | sed -e 's/\\/\\\\/g' -e 's/^\([[:space:]]\)/\\\1/'
+            {{- if $replicaCluster }}
+            # Replica mode: the properties file will hold the primary's password, so it lives on a
+            # memory-backed volume, readable by Stardog only. Remove the copy older chart versions
+            # left on the data volume so nobody inspects a stale file.
+            chmod 600 "${STARDOG_PROPERTIES}"
+            rm -f "${STARDOG_HOME}/stardog.properties"
+            {{- end }}
+            mkdir -p ${DJL_CACHE_DIR}
+            ln -sfn /var/opt/djl/pytorch ${DJL_CACHE_DIR}/pytorch
+            {{- if .Values.backup.enabled }}
+            echo "backup.location=${STARDOG_HOME}/backups/${BACKUP_LOCATION}/${RELEASE_NAME}/${NODE_NAME}" >> ${STARDOG_PROPERTIES}
+            {{- end }}
+            {{- if .Values.cluster.enabled }}
+            echo "pack.node.address=${NODE_NAME}.{{ include "stardog.headlessServiceName" . }}.${POD_NAMESPACE}.svc.{{ .Values.clusterDomain }}:${PORT}" >> ${STARDOG_PROPERTIES}
+            {{- end }}
+            {{- if $replicaCluster }}
+            {{- $replicaUserFile := include "stardog.replicaUsernameFile" . }}
+            # Append the primary's credentials with tracing off, so they never reach the pod log.
+            # Values are escaped for java.util.Properties; newlines and non-ASCII are rejected.
+            { set +x; } 2>/dev/null
+            replica_credential() {
+              local v
+              v="$(cat "$1")" || { echo "Cannot read replica credential file $1" >&2; return 1; }
+              case "$v" in *$'\n'*) echo "Replica credential file $1 contains a newline" >&2; return 1;; esac
+              if printf '%s' "$v" | LC_ALL=C grep -q '[^ -~]'; then
+                echo "Replica credential file $1 contains non-printable or non-ASCII characters" >&2
+                return 1
+              fi
+              printf '%s' "$v" | sed -e 's/\\/\\\\/g' -e 's/^\([[:space:]]\)/\\\1/'
+            }
+            {{- if ne $replicaUserFile "" }}
+            REPLICA_USER="$(replica_credential {{ include "stardog.shellQuote" $replicaUserFile }})" || exit 1
+            printf 'pack.replicaCluster.primary.user=%s\n' "${REPLICA_USER}" >> "${STARDOG_PROPERTIES}"
+            unset REPLICA_USER
+            {{- end }}
+            REPLICA_PASSWORD="$(replica_credential {{ include "stardog.shellQuote" (include "stardog.replicaPasswordFile" .) }})" || exit 1
+            printf 'pack.replicaCluster.primary.password=%s\n' "${REPLICA_PASSWORD}" >> "${STARDOG_PROPERTIES}"
+            unset REPLICA_PASSWORD
+            set -x
+            {{- end }}
+            if [[ ${STARDOG_RECOVERY_ACTIVE_MODE:-normal} == safe ]]; then
+              printf '\n\npack.enabled=false\npack.replicaCluster=false\nsql.server.enabled=false\n' >> "$STARDOG_PROPERTIES"
+            fi
+            set +e
+            {{- if $sparqlTlsEnabled }}
+            /opt/stardog/bin/stardog-admin server start --foreground --port ${PORT} --ssl-port ${SSLPORT} --home ${STARDOG_HOME} --enable-ssl{{ if $sparqlTlsRequired }} --require-ssl{{ end }} "$@"
+            {{- else }}
+            /opt/stardog/bin/stardog-admin server start --foreground --port ${PORT} --home ${STARDOG_HOME} "$@"
+            {{- end }}
+            rc=$?
+            set -e
+            if [ $rc -ne 0 ]; then
+              if [ {{ $debugSleep }} -gt 0 ]; then
+                echo "Stardog exited with code ${rc}; sleeping {{ $debugSleep }}s for troubleshooting"
+                sleep {{ $debugSleep }}
+              fi
+              exit $rc
+            fi
           }
-          {{- if ne $replicaUserFile "" }}
-          REPLICA_USER="$(replica_credential {{ include "stardog.shellQuote" $replicaUserFile }})" || exit 1
-          printf 'pack.replicaCluster.primary.user=%s\n' "${REPLICA_USER}" >> "${STARDOG_PROPERTIES}"
-          unset REPLICA_USER
-          {{- end }}
-          REPLICA_PASSWORD="$(replica_credential {{ include "stardog.shellQuote" (include "stardog.replicaPasswordFile" .) }})" || exit 1
-          printf 'pack.replicaCluster.primary.password=%s\n' "${REPLICA_PASSWORD}" >> "${STARDOG_PROPERTIES}"
-          unset REPLICA_PASSWORD
-          set -x
-          {{- end }}
-          set +e
-          {{- if $sparqlTlsEnabled }}
-          /opt/stardog/bin/stardog-admin server start --foreground --port ${PORT} --ssl-port ${SSLPORT} --home ${STARDOG_HOME} --enable-ssl{{ if $sparqlTlsRequired }} --require-ssl{{ end }}
-          {{- else }}
-          /opt/stardog/bin/stardog-admin server start --foreground --port ${PORT} --home ${STARDOG_HOME}
-          {{- end }}
-          rc=$?
-          set -e
-          if [ $rc -ne 0 ]; then
-            if [ {{ $debugSleep }} -gt 0 ]; then
-              echo "Stardog exited with code ${rc}; sleeping {{ $debugSleep }}s for troubleshooting"
-              sleep {{ $debugSleep }}
-            fi
-            exit $rc
-          fi
-{{ include "sdcommon.stardogProbes" . | indent 8 }}
+          source /opt/stardog-recovery/start-wrapper.sh
+          recovery_main
+        startupProbe:
+          exec:
+            command: [/bin/bash, /opt/stardog-recovery/recovery-probe.sh, startup, {{ max 1 (sub (int $startup.timeoutSeconds) 1) | quote }}]
+          {{- omit $startup "httpGet" "exec" "tcpSocket" "grpc" | toYaml | nindent 10 }}
+        {{- range $kind := list "liveness" "readiness" }}
+        {{ $kind }}Probe:
+          exec:
+            command: [/bin/bash, /opt/stardog-recovery/recovery-probe.sh, {{ $kind }}, {{ max 1 (sub (int (index $.Values (printf "%sProbe" $kind)).timeoutSeconds) 1) | quote }}]
+          {{- $settings := index $.Values (printf "%sProbe" $kind) }}
+          {{- omit $settings "httpGet" "exec" "tcpSocket" "grpc" | toYaml | nindent 10 }}
+        {{- end }}
         lifecycle:
           preStop:
             exec:
@@ -549,15 +598,30 @@ spec:
       {{- end }}
       {{- if and .Values.backup.enabled (not (eq (include "stardog.restoreEnabled" .) "true")) }}
       {{- if .Values.backup.location.persistentVolume.enabled }}
+      {{- $legacyPV := .Values.backup.location.persistentVolume.customPersitentVolume }}
+      {{- $currentPV := .Values.backup.location.persistentVolume.customPersistentVolume }}
+      {{- $legacyPVC := .Values.backup.location.persistentVolume.customPersitentVolumeClaim }}
+      {{- $currentPVC := .Values.backup.location.persistentVolume.customPersistentVolumeClaim }}
+      {{- if or $legacyPV $legacyPVC }}
+      # WARNING: customPersitentVolume and customPersitentVolumeClaim are deprecated. Use customPersistentVolume and customPersistentVolumeClaim; correctly spelled values take precedence. The misspelled keys will be removed in a future chart release.
+      {{- end }}
       - name: {{ include "stardog.fullname" . }}-backup
         persistentVolumeClaim:
-          claimName: {{ .Values.backup.location.persistentVolume.customPersitentVolumeClaim }}
+          claimName: {{ coalesce $currentPVC $legacyPVC }}
       {{- else if .Values.backup.location.azure.enabled }}
       - name: {{ include "sdcommon.fullname" . }}-backup
         persistentVolumeClaim:
           claimName: {{ include "sdcommon.pvcName" (dict "context" . "chart" "stardog" "id" "backup-azure") }}
       {{- end }}
       {{- end }}
+      - name: stardog-recovery-scripts
+        configMap:
+          name: {{ include "sdcommon.fullname" . }}-recovery
+      - name: stardog-recovery-control
+        configMap:
+          name: {{ include "stardog.startModeConfigMapName" . }}
+      - name: stardog-recovery-state
+        emptyDir: {}
       {{- with .Values.extraVolumes }}
         {{- toYaml . | nindent 6 }}
       {{- end }}

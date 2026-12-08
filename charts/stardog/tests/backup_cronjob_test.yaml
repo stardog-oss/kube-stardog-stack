@@ -448,3 +448,27 @@ tests:
     asserts:
       - failedTemplate:
           errorMessage: backup.restoreMetadata.s3NodeId must be the source Stardog node UUID.
+
+  - it: uses the corrected PVC key consistently when both spellings are supplied
+    set:
+      backup.enabled: true
+      backup.cronjob.enabled: true
+      backup.restoreMetadata.enabled: true
+      backup.location.persistentVolume.enabled: true
+      backup.location.persistentVolume.customPersistentVolumeClaim: current-backups
+      backup.location.persistentVolume.customPersitentVolumeClaim: legacy-backups
+    asserts:
+      - contains:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env
+          content: {name: BACKUP_PVC, value: current-backups}
+      - contains:
+          path: spec.jobTemplate.spec.template.spec.volumes
+          content:
+            name: backup-storage
+            persistentVolumeClaim: {claimName: current-backups}
+      - matchRegex:
+          path: spec.jobTemplate.spec.template.spec.containers[0].command[2]
+          pattern: 'existingClaim: "current-backups"'
+      - notMatchRegex:
+          path: spec.jobTemplate.spec.template.spec.containers[0].command[2]
+          pattern: 'existingClaim: "legacy-backups"'

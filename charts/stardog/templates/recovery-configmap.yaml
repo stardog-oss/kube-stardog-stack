@@ -1,0 +1,12 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "sdcommon.fullname" . }}-recovery
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "sdcommon.labels.standard" . | nindent 4 }}
+data:
+  start-wrapper.sh: |
+    {{- .Files.Get "files/start-wrapper.sh" | nindent 4 }}
+  recovery-probe.sh: |
+    {{- .Files.Get "files/recovery-probe.sh" | nindent 4 }}

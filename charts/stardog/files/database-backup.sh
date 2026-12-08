@@ -12,14 +12,68 @@ case "${BACKUP_PROVIDER}" in
       exit 1
     fi
     ;;
+  s3)
+    # Preserve the original URL and its percent-encoded values. Stardog decodes
+    # credentials on the server; the client must pass this as one literal argument.
+    if [[ ! "${BACKUP_URL}" =~ ^s3://([^/?#[:space:]@]+)?/([^/?#[:space:]]+)(/[^?#[:space:]]*)?\?([^#[:space:]]+)$ ]]; then
+      echo "S3 database backup requires s3://[host:port]/bucket/prefix?region=region." >&2
+      exit 1
+    fi
+    endpoint=${BASH_REMATCH[1]}
+    query=${BASH_REMATCH[4]}
+    if [[ -n "$endpoint" ]]; then
+      if [[ ! "$endpoint" =~ ^([A-Za-z0-9][A-Za-z0-9.-]*|\[[0-9A-Fa-f:]+\]):([0-9]+)$ ]]; then
+        echo "S3-compatible endpoints require a hostname and explicit port." >&2
+        exit 1
+      fi
+      port=${BASH_REMATCH[2]}
+      if [[ ${#port} -gt 5 ]] || (( 10#$port < 1 || 10#$port > 65535 )); then
+        echo "Invalid S3-compatible endpoint port." >&2
+        exit 1
+      fi
+    fi
+    region_count=0
+    access_count=0
+    secret_count=0
+    IFS='&' read -r -a parameters <<< "$query"
+    for parameter in "${parameters[@]}"; do
+      name=${parameter%%=*}
+      value=${parameter#*=}
+      if [[ "$parameter" != *=* || -z "$value" ]]; then
+        echo "S3 backup URL query parameters must have non-empty values." >&2
+        exit 1
+      fi
+      # Case-insensitive credential names match Stardog's S3 URL parser.
+      upper_name=$(printf '%s' "$name" | tr '[:lower:]' '[:upper:]')
+      case "$upper_name" in
+        REGION)
+          if [[ "$name" != region || ! "$value" =~ ^[a-z0-9][a-z0-9-]*$ ]]; then
+            echo "S3 backup requires a valid lowercase region parameter." >&2
+            exit 1
+          fi
+          region_count=$((region_count+1))
+          ;;
+        AWS_ACCESS_KEY_ID) access_count=$((access_count+1));;
+        AWS_SECRET_ACCESS_KEY) secret_count=$((secret_count+1));;
+        AWS_SESSION_TOKEN)
+          echo "Stardog's documented S3 URL credentials do not support a session token; use a supported server IAM role." >&2
+          exit 1
+          ;;
+      esac
+    done
+    if [[ $region_count -ne 1 || $access_count -gt 1 || $secret_count -gt 1 || $access_count -ne $secret_count ]]; then
+      echo "S3 backup requires one region and either both access/secret keys or neither for server IAM authentication." >&2
+      exit 1
+    fi
+    ;;
   *)
     echo "Unsupported database backup provider." >&2
     exit 1
     ;;
 esac
 
-# Azure's writer rejects existing blobs. Every pod attempt needs its own prefix,
-# including retries and different schedules backing up the same database.
+# Every provider gets an isolated prefix for each pod attempt, including retries
+# and different schedules backing up the same database.
 if [[ ! "${BACKUP_RUN_ID}" =~ ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$ ]]; then
   echo "Invalid database backup run identifier." >&2
   exit 1
@@ -74,7 +128,7 @@ while IFS= read -r database; do
   fi
   echo "Backing up database ${database}"
   # Stardog may include the destination URL in its output. Do not forward output
-  # containing a SAS token to pod logs; report database and status instead.
+  # containing storage credentials to pod logs; report database and status instead.
   if admin backup --to "${BACKUP_URL}" -- "${database}" >/dev/null 2>&1; then
     echo "Database ${database} backed up successfully"
   else

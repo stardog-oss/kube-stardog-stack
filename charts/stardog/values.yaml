@@ -44,6 +44,10 @@ cluster:
 # docs/replica-cluster.md. Requires cluster.enabled and this cluster's OWN ZooKeeper (never point it
 # at the primary's ensemble). The replica's users, roles and passwords are replaced by the primary's
 # on the first sync, so admin.existingSecretName must hold the PRIMARY's admin password.
+# Optional name override only. Edit per-pod modes in the ConfigMap, not values.
+# Defaults to <Stardog StatefulSet name>-start-mode.
+startModeConfigMapName: ""
+
 replicaCluster:
   enabled: false
   # The first sync drops every database the primary does not have. Enabling replica mode on an
@@ -338,6 +342,14 @@ log4jConfig:
   content: |-
 
 
+# Server startup budget. HA automatically adds the full configured ZooKeeper wait
+# (waitForStartSeconds attempts, each with a 2s timeout per endpoint and a 1s pause).
+# Liveness and readiness checks start only after this startup probe succeeds.
+startupProbe:
+  periodSeconds: 5
+  timeoutSeconds: 3
+  failureThreshold: 60
+
 # Stardog liveness probe settings. Consider increasing initialDelaySeconds on clouds where
 # storage provisioning is slower. It is generally not required to modify periodSeconds and timeoutSeconds.
 livenessProbe:
@@ -627,9 +639,12 @@ databaseBackup:
   serverUrl: "" # Optional endpoint matching the server certificate SANs; HTTPS required when TLS is required.
   credentialsSecret: "" # Existing Secret with Stardog username and password keys.
   location:
-    provider: azure # Currently supported: azure. S3 and GCP are planned separately.
+    provider: azure # azure | s3. GCP is planned separately.
     azure:
       existingSecretName: "" # Existing Secret containing the full URL, including the SAS token.
+      existingSecretKey: url
+    s3:
+      existingSecretName: "" # Full s3:// URL with region and encoded key pair, or no keys for server IAM role.
       existingSecretKey: url
   schedules:
     - name: daily # Unique lowercase DNS label, at most 20 characters.
@@ -740,8 +755,11 @@ backup:
       enabled: false
       backupDir: "stardog-backups" # directory for the backup
       customStorageClass: "" # Custom storage class
-      customPersitentVolume: "" # Custom persistent volume
-      customPersitentVolumeClaim: "" # Custom persistent volume claim
+      customPersistentVolume: "" # Custom persistent volume
+      customPersistentVolumeClaim: "" # Custom persistent volume claim
+      # Deprecated misspellings retained for backwards compatibility.
+      customPersitentVolume: ""
+      customPersitentVolumeClaim: ""
 
 
 # The JWT configuration will be automatically generated from the below variables
