@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.0
 - Make the ZooKeeper entrypoint, data mount, and data-log mount paths configurable while preserving the existing defaults.
 - Render emptyDir volumes explicitly when persistence is disabled and no size limit is set.
 
