@@ -1,12 +1,12 @@
 # zookeeper
 
-Deploy Apache ZooKeeper (standalone or ensemble) using the **Docker Official Image** `zookeeper`.
+Deploy Apache ZooKeeper (standalone or ensemble). The chart uses the **Docker Official Image** `zookeeper` by default; compatible images with different filesystem layouts can use the [image-specific paths](#image-specific-paths) settings.
 
 > Apache ZooKeeper support in this chart is provided as a convenience. Stardog
 > does not own or harden the ZooKeeper container image. For production systems,
 > use a commercially supported or internally hardened ZooKeeper deployment.
 
-Key behaviors match the official image contract:
+The default Docker Official Image configuration uses the following contract:
 - Replicated mode uses `ZOO_MY_ID` and `ZOO_SERVERS`
 - Config lives in `/conf`, can be overridden by mounting `zoo.cfg`, or extended via `ZOO_CFG_EXTRA`
 - Data dirs: `/data` (snapshots) and `/datalog` (txn logs)
@@ -77,13 +77,104 @@ helm install my-zk ./zookeeper \
   --set persistence.datalog.enabled=true
 ```
 
-If `persistence.enabled=true` and `persistence.datalog.enabled=false` (default), `/datalog` is persisted as a **subPath inside the /data PVC**.
+If `persistence.enabled=true` and `persistence.datalog.enabled=false` (default),
+the data-log directory is persisted as a **subPath inside the data PVC**.
 
 Disable persistence (uses emptyDir):
 
 ```bash
 helm install my-zk ./zookeeper --set persistence.enabled=false
 ```
+
+### Image-specific paths
+
+The chart defaults to the Docker Official ZooKeeper image's entrypoint and
+volume paths. For images with different paths, configure:
+
+- `paths.entrypoint`: startup entrypoint (default: `/docker-entrypoint.sh`)
+- `paths.data`: data-volume mount path (default: `/data`)
+- `paths.datalog`: data-log-volume mount path (default: `/datalog`)
+
+For example:
+
+```yaml
+paths:
+  entrypoint: /opt/zookeeper/bin/entrypoint.sh
+  data: /var/zookeeper/data
+  datalog: /var/zookeeper/datalog
+```
+
+Custom images must provide compatible startup arguments, environment variables,
+and tools, including `bash` and the commands used by the chart's probes. The
+`paths` settings change the startup entrypoint and volume mounts; they do not
+rewrite the image's ZooKeeper configuration. Its `dataDir` and `dataLogDir` must
+match the mounted paths.
+
+### Docker Hardened Image example
+
+Mirror the tested upstream image, `dhi.io/zookeeper:3.9.7-jre25`, into your own
+container registry and deploy from that registry. Preserve the image contents
+and the platform required by your Kubernetes workers when mirroring. Pulling
+from `dhi.io` requires authentication; see
+[Docker Hardened Image authentication](https://docs.docker.com/dhi/how-to/use/).
+
+The following standalone-chart values show the DHI overrides and customer-registry
+settings. Replace `registry.example.com/team/zookeeper` with your mirrored image
+repository and use the tag assigned in your registry. Comments identify the chart
+defaults. Save these values as `dhi-values.yaml`:
+
+```yaml
+image:
+  repository: registry.example.com/team/zookeeper  # Default: zookeeper
+  tag: "3.9.7-jre25"                               # Default: 3.9.4
+  pullSecrets:                                    # Default: []; only if needed
+    - name: customer-registry-pull
+
+paths:
+  entrypoint: /opt/zookeeper/bin/entrypoint.sh  # Default: /docker-entrypoint.sh
+  data: /var/zookeeper/data                    # Default: /data
+  datalog: /var/zookeeper/datalog              # Default: /datalog
+
+podSecurityContext:
+  fsGroup: 65532                      # Default: 1000
+
+containerSecurityContext:
+  runAsUser: 65532                    # Default: 1000
+  runAsGroup: 65532                   # Default: 1000
+```
+
+Configure your Kubernetes workers to pull from your own registry. If your
+registry requires a pull Secret, create `customer-registry-pull` in the release
+namespace using credentials for that registry; see
+[Kubernetes private-registry Secrets](https://kubernetes.io/docs/tasks/configure-pod-container/pull-image-private-registry/).
+Omit `image.pullSecrets` if your cluster already authenticates to your registry,
+for example through managed registry integration. The deployment uses your
+registry's authentication; `dhi.io` credentials are only needed to obtain the
+upstream image for mirroring.
+
+```bash
+helm install my-zk ./charts/zookeeper \
+  --namespace zookeeper \
+  --values dhi-values.yaml
+```
+
+The namespace and any referenced pull Secret must already exist. For the umbrella
+chart, nest the example under `zookeeper:` in the stack's values file.
+
+The chart already enables both security contexts and defaults to three replicas.
+Its default persistent layout uses one data PVC per member, with the datalog
+stored in a subdirectory on that PVC. Choose storage classes, capacity, resource
+requests and limits, and scheduling settings for your environment; the DHI
+example does not require changes to those settings.
+
+Tested compatibility: the upstream `dhi.io/zookeeper:3.9.7-jre25` image was
+validated by pulling directly from `dhi.io` for an isolated AKS
+three-member ensemble, including readiness and liveness probes, matching
+storage paths, and data persistence after pod replacement and a full ensemble
+stop and restart. This validation applies to that image version and the shared
+data-PVC layout. Customer deployments should use their own registry as shown
+above; verify access to the mirrored image from your workers and validate other
+image versions and storage layouts separately.
 
 ## Metrics (Prometheus)
 

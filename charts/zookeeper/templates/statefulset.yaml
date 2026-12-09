@@ -54,21 +54,21 @@ spec:
             - bash
             - -ec
             - |
-              chown -R {{ .Values.containerSecurityContext.runAsUser }}:{{ .Values.containerSecurityContext.runAsGroup }} /data
-              chown -R {{ .Values.containerSecurityContext.runAsUser }}:{{ .Values.containerSecurityContext.runAsGroup }} /datalog
+              chown -R {{ .Values.containerSecurityContext.runAsUser }}:{{ .Values.containerSecurityContext.runAsGroup }} {{ .Values.paths.data | quote }}
+              chown -R {{ .Values.containerSecurityContext.runAsUser }}:{{ .Values.containerSecurityContext.runAsGroup }} {{ .Values.paths.datalog | quote }}
           volumeMounts:
             - name: data
-              mountPath: /data
+              mountPath: {{ .Values.paths.data | quote }}
             {{- if and .Values.persistence.enabled .Values.persistence.datalog.enabled }}
             - name: datalog
-              mountPath: /datalog
+              mountPath: {{ .Values.paths.datalog | quote }}
             {{- else if .Values.persistence.enabled }}
             - name: data
-              mountPath: /datalog
+              mountPath: {{ .Values.paths.datalog | quote }}
               subPath: datalog
             {{- else }}
             - name: datalog
-              mountPath: /datalog
+              mountPath: {{ .Values.paths.datalog | quote }}
             {{- end }}
           {{- if .Values.volumePermissions.resources }}
           resources:
@@ -162,22 +162,22 @@ spec:
             - |
               ordinal="${HOSTNAME##*-}"
               export ZOO_MY_ID="$(( ${MIN_SERVER_ID} + ${ordinal} ))"
-              exec /docker-entrypoint.sh zkServer.sh start-foreground
+              exec {{ .Values.paths.entrypoint | quote }} zkServer.sh start-foreground
 
           volumeMounts:
             - name: data
-              mountPath: /data
+              mountPath: {{ .Values.paths.data | quote }}
 
             {{- if and .Values.persistence.enabled .Values.persistence.datalog.enabled }}
             - name: datalog
-              mountPath: /datalog
+              mountPath: {{ .Values.paths.datalog | quote }}
             {{- else if .Values.persistence.enabled }}
             - name: data
-              mountPath: /datalog
+              mountPath: {{ .Values.paths.datalog | quote }}
               subPath: datalog
             {{- else }}
             - name: datalog
-              mountPath: /datalog
+              mountPath: {{ .Values.paths.datalog | quote }}
             {{- end }}
 
             {{- if .Values.config.zooCfg.enabled }}
@@ -282,15 +282,19 @@ spec:
 
         {{- if not .Values.persistence.enabled }}
         - name: data
+          {{- if .Values.emptyDir.sizeLimit }}
           emptyDir:
-            {{- if .Values.emptyDir.sizeLimit }}
             sizeLimit: {{ .Values.emptyDir.sizeLimit | quote }}
-            {{- end }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
         - name: datalog
+          {{- if .Values.emptyDir.sizeLimit }}
           emptyDir:
-            {{- if .Values.emptyDir.sizeLimit }}
             sizeLimit: {{ .Values.emptyDir.sizeLimit | quote }}
-            {{- end }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
         {{- end }}
 
         {{- with .Values.extraVolumes }}

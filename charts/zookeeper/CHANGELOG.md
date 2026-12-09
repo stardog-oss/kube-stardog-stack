@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+- Make the ZooKeeper entrypoint, data mount, and data-log mount paths configurable while preserving the existing defaults.
+- Render emptyDir volumes explicitly when persistence is disabled and no size limit is set.
+
 ## 1.1.2
 - Update the common chart dependency to `0.1.9`.
 
