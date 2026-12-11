@@ -1,6 +1,7 @@
 # Changelog
 
 ## 1.5.0
+- Update the bundled ZooKeeper chart to `1.2.0` for configurable image paths and explicit emptyDir volume rendering. The default ZooKeeper image remains `3.9.4`.
 - Update the bundled Stardog chart to `4.4.0`.
 - Add guarded, opt-in initialization of an empty Stardog data volume from a
   server backup stored on an existing PVC, Amazon S3, or Azure Blob Storage.

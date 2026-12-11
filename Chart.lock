@@ -10,7 +10,7 @@ dependencies:
   version: 4.4.0
 - name: zookeeper
   repository: file://charts/zookeeper
-  version: 1.1.2
+  version: 1.2.0
 - name: launchpad
   repository: file://charts/launchpad
   version: 1.0.7
@@ -20,5 +20,5 @@ dependencies:
 - name: cachetarget
   repository: file://charts/cachetarget
   version: 1.1.1
-digest: sha256:1489a31288277e6b19551f56c611d261937f48796471388504b4ae9ac8106618
-generated: "2026-12-08T12:14:37.606105-05:00"
+digest: sha256:1040fe8e241a2f31cbc0690393411e104823465dd53c01c6bfd606477bacec2f
+generated: "2026-12-09T10:08:22.178788-05:00"
