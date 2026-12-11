@@ -158,6 +158,20 @@ generateTruststore() {
     for cert in "$tmp_dir"/ca-*.pem; do
       [ -s "$cert" ] || continue
       local alias="extra-ca-$(basename "$cert" .pem)"
+      # An init-container retry retains this emptyDir and its custom aliases.
+      # Validate the replacement before deleting a previously imported certificate.
+      if ! keytool -printcert -file "$cert" >/dev/null 2>&1; then
+        echo "Invalid additional CA certificate: $alias" >&2
+        rm -rf "$tmp_dir"
+        return 1
+      fi
+      if keytool -list -alias "$alias" -keystore "$TRUSTSTORE_PATH" -storepass "$TRUSTSTORE_PASS" >/dev/null 2>&1; then
+        if ! keytool -delete -alias "$alias" -keystore "$TRUSTSTORE_PATH" -storepass "$TRUSTSTORE_PASS" >/dev/null 2>&1; then
+          echo "Failed to replace additional CA certificate: $alias" >&2
+          rm -rf "$tmp_dir"
+          return 1
+        fi
+      fi
       if ! keytool -importcert -alias "$alias" -file "$cert" -keystore "$TRUSTSTORE_PATH" -storepass "$TRUSTSTORE_PASS" -noprompt >/dev/null 2>&1; then
         echo "Failed to import additional CA certificate: $alias" >&2
         rm -rf "$tmp_dir"
