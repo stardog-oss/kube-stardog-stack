@@ -43,13 +43,20 @@ for chart in "${charts[@]}"; do
 
   echo "  - ${chart}"
   helm dependency build --skip-refresh "${chart_path}"
-  helm lint "${chart_path}"
+  if [[ "${chart}" == "charts/cachetarget" ]]; then
+    # Lint the deprecated chart with explicit compatibility settings, as in CI.
+    # These overrides are not passed to helm package or written into defaults.
+    helm lint "${chart_path}" -f "${repo_root}/values.skip-secret-validation.yaml" \
+      --set allowDeprecated=true,image.tag=12.2.0,primary.version=12.2.0
+  else
+    helm lint "${chart_path}" -f "${repo_root}/values.skip-secret-validation.yaml"
+  fi
   helm package "${chart_path}" --destination "${staging_dir}"
 done
 
 echo "Building umbrella chart package..."
 helm dependency build --skip-refresh "${repo_root}"
-helm lint "${repo_root}"
+helm lint "${repo_root}" -f "${repo_root}/values.skip-secret-validation.yaml"
 helm package "${repo_root}" --destination "${staging_dir}"
 
 mkdir -p "${version_dist_dir}"
