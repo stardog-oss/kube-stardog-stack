@@ -1,9 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 umask 077
-cd "$(dirname "$0")"
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# Keep generated material outside the tracked scripts directory, regardless of cwd.
+# /cert/ is excluded by the repository's .gitignore.
+mkdir -p "${script_dir}/../cert"
+cd "${script_dir}/../cert"
+printf 'Certificate output directory: %s\n' "$PWD"
 
-# Create missing OpenSSL configurations beside this script.
+# Create missing OpenSSL configurations in the ignored output directory.
 if [[ ! -f ca.cnf ]]; then
   cat > ca.cnf <<'CA_CONFIG'
 [req]

@@ -17,10 +17,11 @@ OpenSSL is required. The script contains the exact `openssl genpkey`,
 `openssl req`, and `openssl x509` commands used to issue the certificates:
 
 ```bash
-bash cert/generate-certs.sh
+bash scripts/generate-certs.sh
 ```
 
-The script creates the following files inside `cert/`:
+The script creates the following files inside the repository-root `cert/`
+directory, regardless of the directory from which you invoke it:
 
 - `ca.key`, `ca.crt`: private CA key and certificate, valid for 10 years.
 - `tls.key`: server private key.
@@ -35,7 +36,11 @@ Service, `sparql.training.sd-testlab.com`, `localhost`, and `127.0.0.1`.
 
 Rerunning the script verifies existing files instead of replacing them.
 Private keys have mode `0600`. Keep the CA private key outside the cluster;
-only the server key is uploaded. These private-note files are ignored by Git.
+only the server key is uploaded. The repository's `.gitignore` excludes the
+entire `cert/` directory, including both private keys. Explicit ignore rules
+also protect `scripts/ca.key` and `scripts/tls.key` left by older script versions.
+Ignore rules do not untrack files that were already committed; check
+`git ls-files cert/ scripts/ca.key scripts/tls.key` before staging changes.
 
 Verify the certificate chain and inspect the names:
 
