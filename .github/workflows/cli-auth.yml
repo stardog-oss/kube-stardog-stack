@@ -1,0 +1,28 @@
+name: CLI authentication framework
+on:
+  pull_request:
+    paths:
+      - tools/stardog-auth/**
+      - images/stardog-cli/**
+      - .github/workflows/cli-auth.yml
+  push:
+    branches: [main]
+    paths:
+      - tools/stardog-auth/**
+      - images/stardog-cli/**
+      - .github/workflows/cli-auth.yml
+permissions:
+  contents: read
+jobs:
+  contract-tests:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ['3.10', '3.11', '3.12', '3.13', '3.14']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '${{ matrix.python }}'
+      - run: python -m unittest discover -s tools/stardog-auth/tests -v
+      - run: python -m unittest discover -s images/stardog-cli/tests -v
