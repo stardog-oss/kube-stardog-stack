@@ -49,7 +49,7 @@ DNS.5 = stardog-sd-stack-headless
 DNS.6 = stardog-sd-stack-headless.stardog.svc.cluster.local
 DNS.7 = stardog-sd-stack-0.stardog-sd-stack-headless.stardog.svc.cluster.local
 DNS.8 = stardog-sd-stack-1.stardog-sd-stack-headless.stardog.svc.cluster.local
-DNS.9 = sparql.cmc.training.sd-testlab.com
+DNS.9 = sparql.training.sd-testlab.com
 DNS.10 = localhost
 IP.1 = 127.0.0.1
 SERVER_CONFIG
