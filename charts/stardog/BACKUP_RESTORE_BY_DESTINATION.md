@@ -130,12 +130,8 @@ Add this under `stardog.backup` in `backup-values.yaml`:
       persistentVolume:
         enabled: true
         backupDir: stardog-backups
-        customPersitentVolumeClaim: stardog-backups
+        customPersistentVolumeClaim: stardog-backups
 ```
-
-`customPersitentVolumeClaim` is the chart's historical spelling and must be
-written exactly as shown. Install and run the manual backup.
-
 Verify the stored files and download the generated restore values:
 
 ```bash

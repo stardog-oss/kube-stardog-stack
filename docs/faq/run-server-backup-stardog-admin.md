@@ -66,7 +66,7 @@ To reuse the same S3 destination as the Helm CronJob, use the same bucket, bucke
 
 ### Generic PVC
 
-Create an existing `ReadWriteMany` PVC in the Stardog release namespace before enabling this backend. Set `customPersitentVolumeClaim` to its name; this key's spelling matches the chart. The generic backend does not supply a fallback claim when this name is empty.
+Create an existing `ReadWriteMany` PVC in the Stardog release namespace before enabling this backend. Set `customPersistentVolumeClaim` to its name; this key's spelling matches the chart. The generic backend does not supply a fallback claim when this name is empty.
 
 For the umbrella chart, merge the following into your deployment values, replacing `<PVC_NAME>` with the existing claim name:
 
