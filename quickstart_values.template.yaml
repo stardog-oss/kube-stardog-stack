@@ -189,6 +189,11 @@ stardog:
   #   #   s3:
   #   #     existingSecretName: s3-database-backup # Full s3:// URL, encoded keys or server IAM.
   #   #     existingSecretKey: url
+  #   # For HTTPS S3-compatible storage on Stardog 12.2.0, also set
+  #   # stardog.environmentVariables as shown below this databaseBackup block.
+  #   # The Secret URL must omit the hostname:
+  #   # s3:///bucket/prefix?region=us-east-1&AWS_ACCESS_KEY_ID=<encoded-key>&AWS_SECRET_ACCESS_KEY=<encoded-secret>
+  #   # Including host:port forces HTTP, even with port 443, and overrides the environment setting.
   #   cronjob:
   #     enabled: true
   #     timeZone: America/Toronto
@@ -202,6 +207,12 @@ stardog:
   #     - name: weekly-all
   #       schedule: "0 3 * * 0"
   #       databases: [] # Discover all visible databases at runtime.
+
+  # HTTPS S3-compatible database backup/restore endpoint, configured on the server pods.
+  # Merge into an existing stardog.environmentVariables map, then apply a Helm upgrade.
+  # Verified on Stardog 12.2.0; see charts/stardog/BACKUP.md section 5.
+  # environmentVariables:
+  #   AWS_ENDPOINT_URL_S3: https://minio.example.internal:443
 
   jwtConfig:
     # Enable when integrating with an identity provider.
