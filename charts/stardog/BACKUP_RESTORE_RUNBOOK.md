@@ -198,7 +198,7 @@ stardog:
       persistentVolume:
         enabled: true
         backupDir: stardog-backups
-        customPersitentVolumeClaim: <BACKUP_PVC_NAME>
+        customPersistentVolumeClaim: <BACKUP_PVC_NAME>
 ```
 
 ## 5. Install or update the backup configuration

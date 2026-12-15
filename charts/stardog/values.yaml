@@ -754,7 +754,11 @@ backup:
     persistentVolume:
       enabled: false
       backupDir: "stardog-backups" # directory for the backup
-      customStorageClass: "" # Custom storage class
+      persistentVolumeClaim:
+        capacity: 10Gi # Must fit within the existing PV capacity
+        accessModes:
+          - ReadWriteMany
+      customStorageClass: "" # Existing storage class for the chart-created PVC
       customPersistentVolume: "" # Custom persistent volume
       customPersistentVolumeClaim: "" # Custom persistent volume claim
       # Deprecated misspellings retained for backwards compatibility.

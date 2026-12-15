@@ -1,0 +1,121 @@
+suite: Generic backup PVC creation
+templates:
+  - backup/persistent-volume-claim.yaml
+  - backup/persistent-volume.yaml
+  - storage-class.yaml
+  - statefulset.yaml
+  - backup/job.yaml
+values:
+  - values/values-stardog.yaml
+set:
+  backup.enabled: true
+  backup.location.persistentVolume.enabled: true
+  backup.location.persistentVolume.customStorageClass: backup-sc
+  backup.location.persistentVolume.customPersistentVolume: backup-pv
+  backup.cronjob.enabled: true
+  backup.restoreMetadata.enabled: true
+  backup.nodeID: source-node
+tests:
+  - it: creates a PVC bound to the existing PV and StorageClass
+    template: backup/persistent-volume-claim.yaml
+    asserts:
+      - isKind:
+          of: PersistentVolumeClaim
+      - equal:
+          path: metadata.name
+          value: backup-stardog-data-RELEASE-NAME
+      - equal:
+          path: spec.volumeName
+          value: backup-pv
+      - equal:
+          path: spec.storageClassName
+          value: backup-sc
+      - equal:
+          path: spec.resources.requests.storage
+          value: 10Gi
+      - equal:
+          path: spec.accessModes
+          value: [ReadWriteMany]
+  - it: supports custom capacity and access modes and the legacy PV key
+    template: backup/persistent-volume-claim.yaml
+    set:
+      backup.location.persistentVolume.customPersistentVolume: ""
+      backup.location.persistentVolume.customPersitentVolume: legacy-pv
+      backup.location.persistentVolume.persistentVolumeClaim.capacity: 25Gi
+      backup.location.persistentVolume.persistentVolumeClaim.accessModes: [ReadWriteOnce]
+    asserts:
+      - equal:
+          path: spec.volumeName
+          value: legacy-pv
+      - equal:
+          path: spec.resources.requests.storage
+          value: 25Gi
+      - equal:
+          path: spec.accessModes
+          value: [ReadWriteOnce]
+  - it: attaches the generated claim to Stardog
+    template: statefulset.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: RELEASE-NAME-stardog-backup
+            persistentVolumeClaim: {claimName: backup-stardog-data-RELEASE-NAME}
+  - it: uses the generated claim in the backup job and restore metadata
+    template: backup/job.yaml
+    asserts:
+      - contains:
+          path: spec.jobTemplate.spec.template.spec.volumes
+          content:
+            name: backup-storage
+            persistentVolumeClaim: {claimName: backup-stardog-data-RELEASE-NAME}
+      - contains:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env
+          content: {name: BACKUP_PVC, value: backup-stardog-data-RELEASE-NAME}
+  - it: skips creation when an existing claim is supplied
+    template: backup/persistent-volume-claim.yaml
+    set:
+      backup.location.persistentVolume.customPersistentVolumeClaim: existing
+      backup.location.persistentVolume.customStorageClass: ""
+      backup.location.persistentVolume.customPersistentVolume: ""
+    asserts:
+      - hasDocuments:
+          count: 0
+  - it: skips creation for a legacy existing claim
+    template: backup/persistent-volume-claim.yaml
+    set:
+      backup.location.persistentVolume.customPersitentVolumeClaim: existing
+    asserts:
+      - hasDocuments:
+          count: 0
+  - it: skips creation when backups are disabled
+    template: backup/persistent-volume-claim.yaml
+    set:
+      backup.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0
+  - it: requires a PV for creation
+    template: backup/persistent-volume-claim.yaml
+    set:
+      backup.location.persistentVolume.customPersistentVolume: ""
+    asserts:
+      - failedTemplate:
+          errorMessage: Generic backup PVC creation requires backup.location.persistentVolume.customPersistentVolume
+  - it: requires a StorageClass for creation
+    template: backup/persistent-volume-claim.yaml
+    set:
+      backup.location.persistentVolume.customStorageClass: ""
+    asserts:
+      - failedTemplate:
+          errorMessage: Generic backup PVC creation requires backup.location.persistentVolume.customStorageClass
+  - it: creates no generic PV
+    template: backup/persistent-volume.yaml
+    asserts:
+      - hasDocuments:
+          count: 0
+  - it: creates no generic StorageClass
+    template: storage-class.yaml
+    asserts:
+      - hasDocuments:
+          count: 0

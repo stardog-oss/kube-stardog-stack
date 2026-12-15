@@ -848,3 +848,16 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- define "stardog.startModeConfigMapName" -}}
 {{- default (printf "%s-start-mode" (include "sdcommon.fullname" .)) .Values.startModeConfigMapName -}}
 {{- end -}}
+
+{{/* Resolve existing and chart-managed generic backup claims consistently. */}}
+{{- define "stardog.backupPVCName" -}}
+{{- $pv := .Values.backup.location.persistentVolume -}}
+{{- $existing := coalesce $pv.customPersistentVolumeClaim $pv.customPersitentVolumeClaim -}}
+{{- if $existing -}}
+{{- $existing -}}
+{{- else if and .Values.backup.enabled $pv.enabled -}}
+{{- $volume := required "Generic backup PVC creation requires backup.location.persistentVolume.customPersistentVolume" (coalesce $pv.customPersistentVolume $pv.customPersitentVolume) -}}
+{{- $class := required "Generic backup PVC creation requires backup.location.persistentVolume.customStorageClass" $pv.customStorageClass -}}
+{{- include "sdcommon.pvcName" (dict "context" . "chart" "stardog" "id" "backup") -}}
+{{- end -}}
+{{- end -}}

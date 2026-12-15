@@ -14,19 +14,22 @@ More details: https://docs.stardog.com/high-availability-cluster/operating-the-c
 {{- $version := trim (toString (default "" .version)) -}}
 {{- if not (regexMatch `^v?[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$` $version) -}}
 {{- fail (printf "%s must be an explicit Stardog version below 13 (for example, 12.2.0); got %q. Mutable or unversioned tags cannot establish compatibility. See https://docs.stardog.com/high-availability-cluster/operating-the-cluster/cache-management" .field $version) -}}
-{{- end -}}
+{{- else -}}
+{{/* Helm lint logs fail and continues, so never parse a rejected version. */}}
 {{- $parsed := semver $version -}}
 {{- if ge (int $parsed.Major) 13 -}}
 {{- fail (printf "Cache targets are removed in Stardog 13. %s=%s is not supported, even with allowDeprecated=true. See https://docs.stardog.com/high-availability-cluster/operating-the-cluster/cache-management" .field $version) -}}
+{{- end -}}
 {{- end -}}
 {{- end -}}
 
 {{- define "cachetarget.validateDeprecation" -}}
 {{- if not (and (kindIs "bool" .Values.allowDeprecated) .Values.allowDeprecated) -}}
 {{- fail (include "cachetarget.deprecationNotice" . | replace "\n" " ") -}}
-{{- end -}}
+{{- else -}}
 {{- include "cachetarget.validateVersion" (dict "field" "image.tag" "version" .Values.image.tag) -}}
 {{- include "cachetarget.validateVersion" (dict "field" "primary.version" "version" .Values.primary.version) -}}
+{{- end -}}
 {{- end -}}
 
 {{- define "cachetarget.primaryName" -}}

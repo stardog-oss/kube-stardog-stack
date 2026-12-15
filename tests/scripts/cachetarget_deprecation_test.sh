@@ -42,6 +42,12 @@ def check(args, blocked=False, quiet=False):
 
 with tempfile.TemporaryDirectory(prefix='sat905-') as directory:
     work = Path(directory)
+    # Helm lint logs fail and continues instead of aborting the template.
+    # Rejected defaults/tags must not fall through into semver parsing.
+    check(['lint', cache, *offline])
+    check(['lint', cache, *offline, '--set', 'allowDeprecated=true,image.tag=latest'])
+    check(['lint', cache, *offline, '--set',
+           'allowDeprecated=true,image.tag=12.2.0,primary.version=12.2.0'])
     check(['template', 'sat905', cache, *offline], blocked=True)
     check(['template', 'sat905', cache, *offline, '--set-string', 'allowDeprecated=true'], blocked=True)
 

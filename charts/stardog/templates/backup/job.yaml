@@ -1,7 +1,7 @@
 
 {{- if and .Values.backup.enabled .Values.backup.cronjob.enabled (or (ne (include "stardog.replicaClusterEnabled" .) "true") .Values.replicaCluster.backup.allow) }}
 {{- $s3 := include "stardog.backupS3Config" . | fromJson -}}
-{{- $backupClaim := coalesce .Values.backup.location.persistentVolume.customPersistentVolumeClaim .Values.backup.location.persistentVolume.customPersitentVolumeClaim -}}
+{{- $backupClaim := include "stardog.backupPVCName" . -}}
 {{- $autoNodeID := eq (include "stardog.autoBackupNodeId" .) "true" -}}
 {{- include "stardog.validateBackupStorageCredentials" . }}
 {{- $backendCount := 0 -}}

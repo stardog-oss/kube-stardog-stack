@@ -20,3 +20,25 @@ spec:
   storageClassName: {{ include "sdcommon.fullname" . }}-backup-sc
 
 {{- end }}
+{{- $pv := .Values.backup.location.persistentVolume -}}
+{{- if and .Values.backup.enabled $pv.enabled (not (coalesce $pv.customPersistentVolumeClaim $pv.customPersitentVolumeClaim)) }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "stardog.backupPVCName" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: {{ .Chart.Name }}
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+    app.kubernetes.io/version: {{ .Chart.AppVersion }}
+spec:
+  accessModes:
+    {{- required "Generic backup PVC creation requires persistentVolumeClaim.accessModes" $pv.persistentVolumeClaim.accessModes | toYaml | nindent 4 }}
+  resources:
+    requests:
+      storage: {{ required "Generic backup PVC creation requires persistentVolumeClaim.capacity" $pv.persistentVolumeClaim.capacity | quote }}
+  volumeName: {{ coalesce $pv.customPersistentVolume $pv.customPersitentVolume | quote }}
+  storageClassName: {{ $pv.customStorageClass | quote }}
+{{- end }}
