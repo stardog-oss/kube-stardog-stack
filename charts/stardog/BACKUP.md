@@ -185,7 +185,13 @@ backup:
       enabled: true
       customStorageClass: <STORAGE_CLASS>
       customPersistentVolume: <PERSISTENT_VOLUME>
+      persistentVolumeClaim:
+        capacity: 10Gi
+        accessModes:
+          - ReadWriteMany
 ```
+
+The chart creates only the PVC; the PV and StorageClass must already exist. The PVC requests `10Gi` and `ReadWriteMany` by default. Set capacity and access modes to match your existing PV. The PVC explicitly binds to the supplied PV through `volumeName`. Missing PV or StorageClass values cause Helm rendering to fail when creating a PVC. An existing claim takes precedence over these creation settings and prevents PVC creation. The StatefulSet and backup CronJob use the same resolved claim name.
 
 The misspelled keys `customPersitentVolume` and `customPersitentVolumeClaim` remain supported for backward compatibility and are deprecated. Use the correctly spelled `customPersistentVolume` and `customPersistentVolumeClaim` keys in new values files. If both claim keys are set, the correctly spelled claim key takes precedence. When either legacy key is used, Helm includes a deprecation warning in the rendered StatefulSet output and install/upgrade notes. The misspelled keys will be removed in a future chart release.
 
