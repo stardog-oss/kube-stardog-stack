@@ -19,6 +19,6 @@ dependencies:
   version: 1.2.1
 - name: cachetarget
   repository: file://charts/cachetarget
-  version: 1.1.1
-digest: sha256:1040fe8e241a2f31cbc0690393411e104823465dd53c01c6bfd606477bacec2f
-generated: "2026-12-09T10:08:22.178788-05:00"
+  version: 1.1.0
+digest: sha256:ef1585e11f96201ba1d5f2f9b36933d002a240d196dcb1125bcb768415f2d039
+generated: "2026-12-16T08:51:27.801523-05:00"

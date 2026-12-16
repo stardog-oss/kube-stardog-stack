@@ -2,7 +2,7 @@
 
 ## 1.5.0
 - Update the bundled ZooKeeper chart to `1.2.0` for configurable image paths and explicit emptyDir volume rendering. The default ZooKeeper image remains `3.9.4`.
-- Update the bundled Stardog chart to `4.4.0` and CacheTarget to `1.1.1`.
+- Update the bundled Stardog chart to `4.4.0` and CacheTarget to `1.1.0`.
 - Add independent Azure Blob and S3 database backups under `stardog.databaseBackup.*`,
   with multiple schedules, explicit database lists or discovery, Secret-backed
   destination URLs, and required SPARQL TLS support. Existing server backups remain available.
