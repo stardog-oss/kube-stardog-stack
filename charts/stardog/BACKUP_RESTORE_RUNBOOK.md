@@ -143,7 +143,7 @@ location constraint while still using `us-east-1` for reads and metadata.
 
 Before installing the chart, create the Azure storage account and private blob
 container, and ensure the Azure Blob CSI driver is installed in the cluster.
-The detailed provisioning commands are in [BACKUP.md](BACKUP.md#azure-blob-storage-aks).
+The detailed provisioning commands are in [BACKUP.md](BACKUP.md#azure-blob-storage-through-csi-aks-server-backups).
 
 Configure the backend:
 

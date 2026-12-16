@@ -9,10 +9,6 @@ for a structured existing-PVC, S3, or Azure setup. For the complete destructive
 cluster recovery procedure, use
 [BACKUP_RESTORE_RUNBOOK.md](BACKUP_RESTORE_RUNBOOK.md).
 
-This guide consolidates every option available in the Helm chart to back up Stardog. All approaches rely on the same CronJob scaffold, so you can start with a single configuration block and then plug in the storage backend that fits your environment.
-=======
-The chart provides independent server and database backup jobs. `backup.*` configures server backups, including the existing Azure CSI storage option described in sections 1 through 3. `databaseBackup.*` configures individual database backups to an Azure Blob URL, described in section 4. Both can be enabled together.
-
 ## 1. Enable the Backup CronJob
 
 At a minimum you need to turn on the feature, create (or reuse) a backup user, and allow the chart to render the CronJob:
@@ -497,13 +493,39 @@ In principle, database backup and restore should work with any S3-compatible sto
 
 This compatibility expectation does not apply to [S3 server backups](#aws-s3-server-backups), which do not support S3-compatible storage.
 
-For a custom S3-compatible endpoint, include its hostname and explicit port in the authority:
+#### HTTPS endpoints
+
+For an HTTPS S3-compatible endpoint, configure the endpoint on every Stardog server pod and leave the authority in the destination Secret's `url` empty. For the umbrella chart:
+
+```yaml
+stardog:
+  environmentVariables:
+    AWS_ENDPOINT_URL_S3: https://minio.example.internal:443
+```
+
+For the standalone Stardog chart, omit the outer `stardog:` key. Merge this setting into any existing `environmentVariables` map. Apply a Helm upgrade so the server pods restart with the endpoint setting. Setting it only on the backup CronJob does not configure the server that writes or restores the backup.
+
+The destination Secret must use three slashes before the bucket, with no endpoint hostname or port:
+
+```text
+s3:///<bucket>/<prefix>?region=us-east-1&AWS_ACCESS_KEY_ID=<encoded-access-key>&AWS_SECRET_ACCESS_KEY=<encoded-secret-key>
+```
+
+Direct HTTPS backup and restore with certificate verification were verified against MinIO using Stardog **12.2.0** and chart **1.5.0-rc.152**, without a proxy. This uses the [AWS SDK for Java endpoint configuration](https://docs.aws.amazon.com/sdk-for-java/latest/developer-guide/endpoint-config.html), rather than an explicitly documented Stardog HTTPS option. Verify it on other Stardog versions. The HTTPS certificate chain must be trusted by the server JVM and match the endpoint hostname; do not disable certificate verification.
+
+Keep this endpoint setting on every server node that may perform a backup or restore. Restore URLs also omit the authority: `s3:///<bucket>/<prefix>/<backup-pod-name>/<database>?region=...`, with credentials as appropriate. An offline restore process needs the endpoint setting in its own environment. The setting applies to S3 SDK clients in that process that honor external endpoint configuration, so assess other S3 integrations before changing it.
+
+#### Hostname in the S3 URL forces HTTP in Stardog 12.2.0
+
+The documented custom-endpoint URL syntax includes a hostname and explicit port:
 
 ```text
 s3://minio.example.internal:9000/<bucket>/<prefix>?region=us-east-1&AWS_ACCESS_KEY_ID=<encoded-access-key>&AWS_SECRET_ACCESS_KEY=<encoded-secret-key>
 ```
 
-The endpoint must be reachable from the Stardog server nodes. The inspected Stardog S3 implementation uses HTTP for custom endpoints; this URL does not configure HTTPS to that storage service. Use this mode only where that transport is appropriate. The CronJob's connection to Stardog still honors required SPARQL TLS independently.
+In the inspected Stardog 12.2.0 implementation, this form hardcodes `http://host:port` for both synchronous and asynchronous S3 clients. It overrides `AWS_ENDPOINT_URL_S3`; even port `443` does not enable TLS. This is a limitation of Stardog's custom-endpoint construction, not a requirement of S3 or MinIO. For HTTPS, use the hostname-free URL and server environment setting above. Keep an existing HTTPS storage endpoint configured for HTTPS.
+
+The endpoint must be reachable from the Stardog server nodes. The CronJob's connection to Stardog honors required SPARQL TLS independently of the server's connection to S3 storage.
 
 ### IAM roles on the Stardog server
 
