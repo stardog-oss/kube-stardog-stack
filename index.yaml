@@ -3,7 +3,27 @@ entries:
   cachetarget:
   - apiVersion: v2
     appVersion: latest
-    created: "2026-11-06T22:17:15.982536689Z"
+    created: "2026-12-16T14:17:44.760635173Z"
+    dependencies:
+    - name: common
+      repository: file://../common
+      version: 0.1.9
+    deprecated: true
+    description: Helm chart to deploy Stardog Cache Targets
+    digest: 592bd013fc1dc64db9b0c555e1745916cfe6090b3c72bca55f63b39ef85e4606
+    home: https://stardog-union.github.io/kube-stardog-stack/
+    icon: https://raw.githubusercontent.com/stardog-oss/.github/main/assets/stardog_open_source_light.svg
+    maintainers:
+    - email: oss@stardog.com
+      name: Stardog Open-Source Community
+      url: https://www.stardog.com
+    name: cachetarget
+    urls:
+    - https://stardog-oss.github.io/kube-stardog-stack/cachetarget-1.1.0.tgz
+    version: 1.1.0
+  - apiVersion: v2
+    appVersion: latest
+    created: "2026-12-16T14:17:44.759574808Z"
     dependencies:
     - name: common
       repository: file://../common
@@ -22,7 +42,7 @@ entries:
     version: 1.0.6
   - apiVersion: v2
     appVersion: latest
-    created: "2026-11-06T22:17:15.981831817Z"
+    created: "2026-12-16T14:17:44.758681509Z"
     dependencies:
     - name: common
       repository: file://../common
@@ -41,7 +61,7 @@ entries:
     version: 1.0.5
   - apiVersion: v2
     appVersion: latest
-    created: "2026-11-06T22:17:15.981123119Z"
+    created: "2026-12-16T14:17:44.757740519Z"
     dependencies:
     - name: common
       repository: file://../common
@@ -60,7 +80,7 @@ entries:
     version: 1.0.4
   - apiVersion: v2
     appVersion: latest
-    created: "2026-11-06T22:17:15.980446108Z"
+    created: "2026-12-16T14:17:44.756775595Z"
     dependencies:
     - name: common
       repository: file://../common
@@ -79,7 +99,7 @@ entries:
     version: 1.0.3
   - apiVersion: v2
     appVersion: latest
-    created: "2026-11-06T22:17:15.979696529Z"
+    created: "2026-12-16T14:17:44.75570434Z"
     dependencies:
     - name: common
       repository: file://../common
@@ -98,7 +118,7 @@ entries:
     version: 1.0.2
   - apiVersion: v2
     appVersion: latest
-    created: "2026-11-06T22:17:15.978854572Z"
+    created: "2026-12-16T14:17:44.753932015Z"
     dependencies:
     - name: common
       repository: file://../common
@@ -117,7 +137,7 @@ entries:
     version: 1.0.1
   - apiVersion: v2
     appVersion: latest
-    created: "2026-11-06T22:17:15.977846402Z"
+    created: "2026-12-16T14:17:44.752902048Z"
     dependencies:
     - name: common
       repository: file://../common
@@ -137,7 +157,7 @@ entries:
   gateway:
   - apiVersion: v2
     appVersion: latest
-    created: "2026-11-06T22:17:15.985346979Z"
+    created: "2026-12-16T14:17:44.764373913Z"
     dependencies:
     - name: common
       repository: file://../common
@@ -156,7 +176,7 @@ entries:
     version: 1.0.6
   - apiVersion: v2
     appVersion: latest
-    created: "2026-11-06T22:17:15.985030116Z"
+    created: "2026-12-16T14:17:44.763945698Z"
     dependencies:
     - name: common
       repository: file://../common
@@ -175,7 +195,7 @@ entries:
     version: 1.0.5
   - apiVersion: v2
     appVersion: latest
-    created: "2026-11-06T22:17:15.984693563Z"
+    created: "2026-12-16T14:17:44.763520959Z"
     dependencies:
     - name: common
       repository: file://../common
@@ -194,7 +214,7 @@ entries:
     version: 1.0.4
   - apiVersion: v2
     appVersion: latest
-    created: "2026-11-06T22:17:15.984345614Z"
+    created: "2026-12-16T14:17:44.763017202Z"
     dependencies:
     - name: common
       repository: file://../common
@@ -213,7 +233,7 @@ entries:
     version: 1.0.3
   - apiVersion: v2
     appVersion: latest
-    created: "2026-11-06T22:17:15.984029552Z"
+    created: "2026-12-16T14:17:44.762611148Z"
     dependencies:
     - name: common
       repository: file://../common
@@ -232,7 +252,7 @@ entries:
     version: 1.0.2
   - apiVersion: v2
     appVersion: latest
-    created: "2026-11-06T22:17:15.983685448Z"
+    created: "2026-12-16T14:17:44.761846608Z"
     dependencies:
     - name: common
       repository: file://../common
@@ -251,7 +271,7 @@ entries:
     version: 1.0.1
   - apiVersion: v2
     appVersion: latest
-    created: "2026-11-06T22:17:15.982857057Z"
+    created: "2026-12-16T14:17:44.761049842Z"
     dependencies:
     - name: common
       repository: file://../common
@@ -271,7 +291,63 @@ entries:
   kube-stardog-stack:
   - apiVersion: v2
     appVersion: latest
-    created: "2026-11-06T22:17:16.055344079Z"
+    created: "2026-12-16T14:17:44.865353355Z"
+    dependencies:
+    - name: common
+      repository: file://charts/common
+      version: 0.1.9
+    - condition: global.gateway.enabled
+      name: gateway
+      repository: file://charts/gateway
+      version: 1.0.6
+    - condition: global.stardog.enabled
+      import-values:
+      - child: global
+        parent: global
+      name: stardog
+      repository: file://charts/stardog
+      version: 4.4.0
+    - condition: global.zookeeper.enabled
+      name: zookeeper
+      repository: file://charts/zookeeper
+      version: 1.2.0
+    - condition: global.launchpad.enabled
+      import-values:
+      - child: global
+        parent: global
+      name: launchpad
+      repository: file://charts/launchpad
+      version: 1.0.7
+    - condition: global.voicebox.enabled
+      import-values:
+      - child: global
+        parent: global
+      name: voicebox
+      repository: file://charts/voicebox
+      version: 1.2.1
+    - condition: global.cachetarget.enabled
+      import-values:
+      - child: global
+        parent: global
+      name: cachetarget
+      repository: file://charts/cachetarget
+      version: 1.1.0
+    description: Helm chart to deploy the complete Stardog ecosystem, including Stardog,
+      Launchpad, and Voicebox
+    digest: 9a352b415a6a6ae320aec85bd076097ef4876d564764875bf509409418ec3e11
+    home: https://stardog-union.github.io/kube-stardog-stack/
+    icon: https://raw.githubusercontent.com/stardog-oss/.github/main/assets/stardog_open_source_light.svg
+    maintainers:
+    - email: oss@stardog.com
+      name: Stardog Open-Source Community
+      url: https://www.stardog.com
+    name: kube-stardog-stack
+    urls:
+    - https://stardog-oss.github.io/kube-stardog-stack/kube-stardog-stack-1.5.0.tgz
+    version: 1.5.0
+  - apiVersion: v2
+    appVersion: latest
+    created: "2026-12-16T14:17:44.856102339Z"
     dependencies:
     - name: common
       repository: file://charts/common
@@ -327,7 +403,7 @@ entries:
     version: 1.4.0
   - apiVersion: v2
     appVersion: latest
-    created: "2026-11-06T22:17:16.049108401Z"
+    created: "2026-12-16T14:17:44.847996587Z"
     dependencies:
     - name: common
       repository: file://charts/common
@@ -383,7 +459,7 @@ entries:
     version: 1.3.2
   - apiVersion: v2
     appVersion: latest
-    created: "2026-11-06T22:17:16.043540258Z"
+    created: "2026-12-16T14:17:44.840492997Z"
     dependencies:
     - name: common
       repository: file://charts/common
@@ -439,7 +515,7 @@ entries:
     version: 1.3.0
   - apiVersion: v2
     appVersion: latest
-    created: "2026-11-06T22:17:16.037492124Z"
+    created: "2026-12-16T14:17:44.832214943Z"
     dependencies:
     - name: common
       repository: file://charts/common
@@ -495,7 +571,7 @@ entries:
     version: 1.2.2
   - apiVersion: v2
     appVersion: latest
-    created: "2026-11-06T22:17:16.031598465Z"
+    created: "2026-12-16T14:17:44.824207716Z"
     dependencies:
     - name: common
       repository: file://charts/common
@@ -551,7 +627,7 @@ entries:
     version: 1.2.0
   - apiVersion: v2
     appVersion: latest
-    created: "2026-11-06T22:17:16.025764872Z"
+    created: "2026-12-16T14:17:44.816740585Z"
     dependencies:
     - name: common
       repository: file://charts/common
@@ -607,7 +683,7 @@ entries:
     version: 1.1.2
   - apiVersion: v2
     appVersion: latest
-    created: "2026-11-06T22:17:16.020541604Z"
+    created: "2026-12-16T14:17:44.808988217Z"
     dependencies:
     - name: common
       repository: file://charts/common
@@ -663,7 +739,7 @@ entries:
     version: 1.1.1
   - apiVersion: v2
     appVersion: latest
-    created: "2026-11-06T22:17:16.015112264Z"
+    created: "2026-12-16T14:17:44.802151782Z"
     dependencies:
     - name: common
       repository: file://charts/common
@@ -719,7 +795,7 @@ entries:
     version: 1.1.0
   - apiVersion: v2
     appVersion: latest
-    created: "2026-11-06T22:17:16.0093787Z"
+    created: "2026-12-16T14:17:44.795067788Z"
     dependencies:
     - name: common
       repository: file://charts/common
@@ -775,7 +851,7 @@ entries:
     version: 1.0.4
   - apiVersion: v2
     appVersion: latest
-    created: "2026-11-06T22:17:16.004834396Z"
+    created: "2026-12-16T14:17:44.789409538Z"
     dependencies:
     - name: common
       repository: file://charts/common
@@ -831,7 +907,7 @@ entries:
     version: 1.0.3
   - apiVersion: v2
     appVersion: latest
-    created: "2026-11-06T22:17:15.990331104Z"
+    created: "2026-12-16T14:17:44.770680179Z"
     dependencies:
     - name: common
       repository: file://charts/common
@@ -888,7 +964,7 @@ entries:
   launchpad:
   - apiVersion: v2
     appVersion: latest
-    created: "2026-11-06T22:17:16.064130667Z"
+    created: "2026-12-16T14:17:44.876567432Z"
     dependencies:
     - name: common
       repository: file://../common
@@ -907,7 +983,7 @@ entries:
     version: 1.0.7
   - apiVersion: v2
     appVersion: latest
-    created: "2026-11-06T22:17:16.06311488Z"
+    created: "2026-12-16T14:17:44.875323654Z"
     dependencies:
     - name: common
       repository: file://../common
@@ -926,7 +1002,7 @@ entries:
     version: 1.0.6
   - apiVersion: v2
     appVersion: latest
-    created: "2026-11-06T22:17:16.062101337Z"
+    created: "2026-12-16T14:17:44.873192005Z"
     dependencies:
     - name: common
       repository: file://../common
@@ -945,7 +1021,7 @@ entries:
     version: 1.0.5
   - apiVersion: v2
     appVersion: latest
-    created: "2026-11-06T22:17:16.060483857Z"
+    created: "2026-12-16T14:17:44.872081456Z"
     dependencies:
     - name: common
       repository: file://../common
@@ -964,7 +1040,7 @@ entries:
     version: 1.0.4
   - apiVersion: v2
     appVersion: latest
-    created: "2026-11-06T22:17:16.05960157Z"
+    created: "2026-12-16T14:17:44.870918329Z"
     dependencies:
     - name: common
       repository: file://../common
@@ -983,7 +1059,7 @@ entries:
     version: 1.0.3
   - apiVersion: v2
     appVersion: latest
-    created: "2026-11-06T22:17:16.058732262Z"
+    created: "2026-12-16T14:17:44.869838329Z"
     dependencies:
     - name: common
       repository: file://../common
@@ -1002,7 +1078,7 @@ entries:
     version: 1.0.2
   - apiVersion: v2
     appVersion: latest
-    created: "2026-11-06T22:17:16.057856865Z"
+    created: "2026-12-16T14:17:44.86862154Z"
     dependencies:
     - name: common
       repository: file://../common
@@ -1021,7 +1097,7 @@ entries:
     version: 1.0.1
   - apiVersion: v2
     appVersion: latest
-    created: "2026-11-06T22:17:16.056978144Z"
+    created: "2026-12-16T14:17:44.867493629Z"
     dependencies:
     - name: common
       repository: file://../common
@@ -1041,7 +1117,26 @@ entries:
   stardog:
   - apiVersion: v2
     appVersion: latest
-    created: "2026-11-06T22:17:16.080754333Z"
+    created: "2026-12-16T14:17:44.902459283Z"
+    dependencies:
+    - name: common
+      repository: file://../common
+      version: 0.1.9
+    description: Helm chart to deploy Stardog Cluster and associated services
+    digest: 1b1e4919af41ebc8ca237ac227384f6e1ece7c1135b1bcdd661a830b8b5e2c98
+    home: https://stardog-union.github.io/kube-stardog-stack/
+    icon: https://raw.githubusercontent.com/stardog-oss/.github/main/assets/stardog_open_source_light.svg
+    maintainers:
+    - email: oss@stardog.com
+      name: Stardog Open-Source Community
+      url: https://www.stardog.com
+    name: stardog
+    urls:
+    - https://stardog-oss.github.io/kube-stardog-stack/stardog-4.4.0.tgz
+    version: 4.4.0
+  - apiVersion: v2
+    appVersion: latest
+    created: "2026-12-16T14:17:44.898404194Z"
     dependencies:
     - name: common
       repository: file://../common
@@ -1060,7 +1155,7 @@ entries:
     version: 4.3.0
   - apiVersion: v2
     appVersion: latest
-    created: "2026-11-06T22:17:16.078803751Z"
+    created: "2026-12-16T14:17:44.895474217Z"
     dependencies:
     - name: common
       repository: file://../common
@@ -1079,7 +1174,7 @@ entries:
     version: 4.2.1
   - apiVersion: v2
     appVersion: latest
-    created: "2026-11-06T22:17:16.076991686Z"
+    created: "2026-12-16T14:17:44.893197897Z"
     dependencies:
     - name: common
       repository: file://../common
@@ -1098,7 +1193,7 @@ entries:
     version: 4.1.1
   - apiVersion: v2
     appVersion: latest
-    created: "2026-11-06T22:17:16.074788632Z"
+    created: "2026-12-16T14:17:44.89070539Z"
     dependencies:
     - name: common
       repository: file://../common
@@ -1117,7 +1212,7 @@ entries:
     version: 4.1.0
   - apiVersion: v2
     appVersion: latest
-    created: "2026-11-06T22:17:16.072902151Z"
+    created: "2026-12-16T14:17:44.887374457Z"
     dependencies:
     - name: common
       repository: file://../common
@@ -1136,7 +1231,7 @@ entries:
     version: 4.0.4
   - apiVersion: v2
     appVersion: latest
-    created: "2026-11-06T22:17:16.071273389Z"
+    created: "2026-12-16T14:17:44.885305767Z"
     dependencies:
     - name: common
       repository: file://../common
@@ -1155,7 +1250,7 @@ entries:
     version: 4.0.3
   - apiVersion: v2
     appVersion: latest
-    created: "2026-11-06T22:17:16.069629465Z"
+    created: "2026-12-16T14:17:44.883260971Z"
     dependencies:
     - name: common
       repository: file://../common
@@ -1174,7 +1269,7 @@ entries:
     version: 4.0.2
   - apiVersion: v2
     appVersion: latest
-    created: "2026-11-06T22:17:16.067250464Z"
+    created: "2026-12-16T14:17:44.880471624Z"
     dependencies:
     - name: common
       repository: file://../common
@@ -1193,7 +1288,7 @@ entries:
     version: 4.0.1
   - apiVersion: v2
     appVersion: latest
-    created: "2026-11-06T22:17:16.065661742Z"
+    created: "2026-12-16T14:17:44.878483365Z"
     dependencies:
     - name: common
       repository: file://../common
@@ -1213,7 +1308,7 @@ entries:
   voicebox:
   - apiVersion: v2
     appVersion: latest
-    created: "2026-11-06T22:17:16.087228117Z"
+    created: "2026-12-16T14:17:44.910936052Z"
     dependencies:
     - name: common
       repository: file://../common
@@ -1232,7 +1327,7 @@ entries:
     version: 1.2.1
   - apiVersion: v2
     appVersion: latest
-    created: "2026-11-06T22:17:16.086256547Z"
+    created: "2026-12-16T14:17:44.909756605Z"
     dependencies:
     - name: common
       repository: file://../common
@@ -1251,7 +1346,7 @@ entries:
     version: 1.2.0
   - apiVersion: v2
     appVersion: latest
-    created: "2026-11-06T22:17:16.08532777Z"
+    created: "2026-12-16T14:17:44.90841424Z"
     dependencies:
     - name: common
       repository: file://../common
@@ -1270,7 +1365,7 @@ entries:
     version: 1.1.3
   - apiVersion: v2
     appVersion: latest
-    created: "2026-11-06T22:17:16.084605041Z"
+    created: "2026-12-16T14:17:44.907443355Z"
     dependencies:
     - name: common
       repository: file://../common
@@ -1289,7 +1384,7 @@ entries:
     version: 1.1.2
   - apiVersion: v2
     appVersion: latest
-    created: "2026-11-06T22:17:16.083873479Z"
+    created: "2026-12-16T14:17:44.906463181Z"
     dependencies:
     - name: common
       repository: file://../common
@@ -1308,7 +1403,7 @@ entries:
     version: 1.1.1
   - apiVersion: v2
     appVersion: latest
-    created: "2026-11-06T22:17:16.083023901Z"
+    created: "2026-12-16T14:17:44.904591061Z"
     dependencies:
     - name: common
       repository: file://../common
@@ -1327,7 +1422,7 @@ entries:
     version: 1.1.0
   - apiVersion: v2
     appVersion: latest
-    created: "2026-11-06T22:17:16.081909307Z"
+    created: "2026-12-16T14:17:44.903672624Z"
     dependencies:
     - name: common
       repository: file://../common
@@ -1346,7 +1441,7 @@ entries:
     version: 1.0.1
   - apiVersion: v2
     appVersion: latest
-    created: "2026-11-06T22:17:16.081194199Z"
+    created: "2026-12-16T14:17:44.903080811Z"
     dependencies:
     - name: common
       repository: file://../common
@@ -1366,7 +1461,26 @@ entries:
   zookeeper:
   - apiVersion: v2
     appVersion: 3.9.4
-    created: "2026-11-06T22:17:16.095049774Z"
+    created: "2026-12-16T14:17:44.922566503Z"
+    dependencies:
+    - name: common
+      repository: file://../common
+      version: 0.1.9
+    description: Helm chart to deploy Zookeper Cluster and associated services
+    digest: 322f9f95a5a95c3d6a49450773d6586b66812e539d0ffdb211733bdd7755a78e
+    home: https://stardog-union.github.io/kube-stardog-stack/
+    icon: https://raw.githubusercontent.com/stardog-oss/.github/main/assets/stardog_open_source_light.svg
+    maintainers:
+    - email: oss@stardog.com
+      name: Stardog Open-Source Community
+      url: https://www.stardog.com
+    name: zookeeper
+    urls:
+    - https://stardog-oss.github.io/kube-stardog-stack/zookeeper-1.2.0.tgz
+    version: 1.2.0
+  - apiVersion: v2
+    appVersion: 3.9.4
+    created: "2026-12-16T14:17:44.921261268Z"
     dependencies:
     - name: common
       repository: file://../common
@@ -1385,7 +1499,7 @@ entries:
     version: 1.1.2
   - apiVersion: v2
     appVersion: 3.9.4
-    created: "2026-11-06T22:17:16.094004513Z"
+    created: "2026-12-16T14:17:44.919934113Z"
     dependencies:
     - name: common
       repository: file://../common
@@ -1404,7 +1518,7 @@ entries:
     version: 1.1.1
   - apiVersion: v2
     appVersion: 3.9.4
-    created: "2026-11-06T22:17:16.09236807Z"
+    created: "2026-12-16T14:17:44.917713076Z"
     dependencies:
     - name: common
       repository: file://../common
@@ -1423,7 +1537,7 @@ entries:
     version: 1.1.0
   - apiVersion: v2
     appVersion: 3.9.4
-    created: "2026-11-06T22:17:16.091377992Z"
+    created: "2026-12-16T14:17:44.916465911Z"
     dependencies:
     - name: common
       repository: file://../common
@@ -1442,7 +1556,7 @@ entries:
     version: 1.0.3
   - apiVersion: v2
     appVersion: 3.9.4
-    created: "2026-11-06T22:17:16.090487163Z"
+    created: "2026-12-16T14:17:44.915309366Z"
     dependencies:
     - name: common
       repository: file://../common
@@ -1461,7 +1575,7 @@ entries:
     version: 1.0.2
   - apiVersion: v2
     appVersion: 3.9.4
-    created: "2026-11-06T22:17:16.089577144Z"
+    created: "2026-12-16T14:17:44.914163161Z"
     dependencies:
     - name: common
       repository: file://../common
@@ -1480,7 +1594,7 @@ entries:
     version: 1.0.1
   - apiVersion: v2
     appVersion: 3.9.4
-    created: "2026-11-06T22:17:16.088642849Z"
+    created: "2026-12-16T14:17:44.91295017Z"
     dependencies:
     - name: common
       repository: file://../common
@@ -1497,4 +1611,4 @@ entries:
     urls:
     - https://stardog-oss.github.io/kube-stardog-stack/zookeeper-1.0.0.tgz
     version: 1.0.0
-generated: "2026-11-06T22:17:15.976516436Z"
+generated: "2026-12-16T14:17:44.751710948Z"
