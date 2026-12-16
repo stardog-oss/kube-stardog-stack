@@ -38,8 +38,6 @@
 - Upload versioned and `latest` non-secret restore values beside every
   successful S3 backup, including the exact backup ID and discovered Stardog
   node ID needed for a restore.
-
-## Unreleased
 - SAT-913: add S3 database backups using the shared schedules and runner, Secret-backed URLs with encoded key pairs or server instance-role authentication, S3-compatible endpoint validation, and S3 replication guards. Preserve Azure database and existing server backups.
 - Protect normal server initialization with a recovery-aware startup probe; include the configured per-endpoint ZooKeeper wait in the HA startup budget before enabling liveness checks.
 - SAT-895: add a fixed startup wrapper with per-pod modes selected through a ConfigMap and applied on pod restart; default to normal startup and support shell or isolated Stardog safe mode with recovery-aware probes.
@@ -47,6 +45,10 @@
 - SAT-715: add independent Azure Blob URL database backups under `databaseBackup.*`, with multiple schedules, per-schedule database lists or discovery, existing Secret credentials, and a shared runner for future S3/GCP support. Preserve existing server backups and Azure CSI resources.
 - Give each database backup pod its own destination prefix so repeated Azure backups and retries do not collide with existing blobs. Validate Azure backup and restore against Stardog 12.2.0 in the serge sandbox.
 - Align database backup values with server backups: select the provider under `location.provider`, configure Azure URL Secrets under `location.azure`, and require both `enabled` and `cronjob.enabled` to render scheduled jobs.
+- Document verified HTTPS S3-compatible database backup and restore on Stardog
+  12.2.0 using `AWS_ENDPOINT_URL_S3` on server pods and hostname-free `s3:///`
+  URLs, including certificate trust requirements and the HTTP-only behavior
+  when a custom endpoint hostname is included in the S3 URL.
 
 ## 4.3.1
 - Support the corrected `customPersistentVolume` and `customPersistentVolumeClaim` backup keys while retaining the misspelled keys with a rendered deprecation warning.
