@@ -73,7 +73,14 @@ kubectl create secret generic stardog-ca-bundle \
 ```
 
 The CA Secret key must be exactly `ca.crt`. No local filesystem path belongs
-in the Secret key name. The values file references the Secrets as follows:
+in the Secret key name.
+
+Save the complete intended configuration for the existing release as
+`release-values.yaml`. Start from the values used to deploy that release,
+including its image, storage, cluster, Gateway, and credential Secret settings.
+Merge the following TLS settings into the existing `stardog:` map in that file,
+preserving any other TLS settings. Do not replace the complete release
+configuration with this snippet or add a duplicate `stardog:` key:
 
 ```yaml
 stardog:
@@ -98,6 +105,10 @@ or PKCS12 conversion is needed.
 
 ## Deploy
 
+Use the `release-values.yaml` file prepared above. The repository's default
+`values.yaml` does not enable Stardog TLS; passing it alone does not apply the
+TLS settings shown in this guide.
+
 For this existing release, admin and backup credentials are already initialized.
 Skip the initialization hook, which otherwise fails on an existing backup role
 permission. Keep hooks enabled on a new installation that needs credential setup.
@@ -105,7 +116,7 @@ permission. Keep hooks enabled on a new installation that needs credential setup
 ```bash
 helm upgrade --install sd-stack . \
   --namespace stardog \
-  --values values.yaml \
+  --values release-values.yaml \
   --no-hooks --wait --timeout 30m
 
 kubectl rollout status statefulset/stardog-sd-stack \
