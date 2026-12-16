@@ -35,7 +35,6 @@ Architecture is not one-size-fits-all, but this target architecture has worked w
 
 Related architecture note:
 
-- [Per-pod Prometheus collection for external monitoring](docs/prometheus-option-1.md)
 - [Replica cluster (cluster to cluster): disaster recovery and promotion](docs/replica-cluster.md)
 
 ## Components
@@ -427,9 +426,9 @@ For detailed configuration options for each component, see:
 - [Cache Target Chart](./charts/cachetarget/README.md)
 - [Launchpad Chart](./charts/launchpad/README.md)
 - [Voicebox Chart](./charts/voicebox/README.md)
-- [Gateway Chart](./charts/gateway/README.md)
+- [Gateway configuration](#shared-gateway-reuse)
 - [Zookeeper Chart](./charts/zookeeper/README.md)
-- [Common Chart](./charts/common/README.md)
+- [Common library helper source](./charts/common/templates/_helpers.tpl)
 
 ## Benefits of the Umbrella Chart
 
