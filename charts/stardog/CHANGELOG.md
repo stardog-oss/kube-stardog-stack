@@ -1,5 +1,8 @@
 # Changelog
 
+## Unreleased
+- Remove the legacy audit log type setting from the default Stardog configuration.
+
 ## 4.4.0
 - Support independent existing Secrets for backup storage credentials: AWS S3
   preserves `bucketName`/`region`/`accessKey`/`secretKey`, while Azure

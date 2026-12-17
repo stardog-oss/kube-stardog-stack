@@ -370,7 +370,6 @@ stardogProperties: |
   #
   # The chart already manages these when the corresponding features are enabled:
   # - logging.audit.enabled=true
-  # - logging.audit.type=text
   # - pack.enabled=true
   # - pack.node.address=<pod-headless-service-address> when cluster.enabled=true
   # - pack.zookeeper.address=<zookeeper-connect-string>
