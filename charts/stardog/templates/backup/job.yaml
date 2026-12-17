@@ -65,7 +65,7 @@ spec:
           {{- end }}
           containers:
           - name: stardog-backup
-            image: {{ .Values.image.registry }}/{{ .Values.image.repository }}:{{ .Values.image.tag }}
+            image: {{ include "stardog.image" . | quote }}
             imagePullPolicy: {{ .Values.image.pullPolicy }}
             securityContext: 
             {{- toYaml .Values.containerSecurityContext | nindent 14 }}

@@ -472,3 +472,48 @@ tests:
       - notMatchRegex:
           path: spec.jobTemplate.spec.template.spec.containers[0].command[2]
           pattern: 'existingClaim: "legacy-backups"'
+
+  - it: uses the configured registry and repository for server backup
+    values:
+      - values/values-stardog.yaml
+    set:
+      image.registry: registry.example.com
+      image.repository: team/stardog
+      image.tag: "12.2.4"
+      backup.enabled: true
+      backup.cronjob.enabled: true
+      backup.location.s3.enabled: true
+      backup.location.s3.bucketName: test-bucket
+      backup.location.s3.region: us-east-1
+      backup.location.s3.accessKey: test-access
+      backup.location.s3.secretKey: test-secret
+      global.__secretFixtures:
+        - metadata:
+            name: stardog-license
+    asserts:
+      - equal:
+          path: spec.jobTemplate.spec.template.spec.containers[0].image
+          value: registry.example.com/team/stardog:12.2.4
+
+  - it: uses a fully qualified repository for server backup
+    values:
+      - values/values-stardog.yaml
+    set:
+      image.registry: ignored.example.com
+      image.repository: registry.example.com/team/stardog
+      image.repositoryIncludesRegistry: true
+      image.tag: "12.2.4"
+      backup.enabled: true
+      backup.cronjob.enabled: true
+      backup.location.s3.enabled: true
+      backup.location.s3.bucketName: test-bucket
+      backup.location.s3.region: us-east-1
+      backup.location.s3.accessKey: test-access
+      backup.location.s3.secretKey: test-secret
+      global.__secretFixtures:
+        - metadata:
+            name: stardog-license
+    asserts:
+      - equal:
+          path: spec.jobTemplate.spec.template.spec.containers[0].image
+          value: registry.example.com/team/stardog:12.2.4

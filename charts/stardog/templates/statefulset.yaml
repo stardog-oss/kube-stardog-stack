@@ -101,7 +101,7 @@ spec:
       {{- if (eq (include "stardog.restoreEnabled" .) "true") }}
       - name: restore-stardog
         imagePullPolicy: {{ .Values.image.pullPolicy }}
-        image: "{{ .Values.image.registry }}/{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+        image: {{ include "stardog.image" . | quote }}
         securityContext:
           {{- toYaml .Values.containerSecurityContext | nindent 12 }}
         resources:
@@ -184,7 +184,7 @@ spec:
       {{- end }}
       - name: pre-start-hook
         imagePullPolicy: {{ .Values.image.pullPolicy }}
-        image: "{{ .Values.image.registry }}/{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+        image: {{ include "stardog.image" . | quote }}
         securityContext:
           {{- toYaml .Values.containerSecurityContext | nindent 12 }}
         resources:
@@ -258,7 +258,7 @@ spec:
       containers:
       - name: {{ include "sdcommon.fullname" . }}
         imagePullPolicy: {{ .Values.image.pullPolicy }}
-        image: "{{ .Values.image.registry }}/{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+        image: {{ include "stardog.image" . | quote }}
         securityContext:
           {{- toYaml .Values.containerSecurityContext | nindent 12 }}
         ports:

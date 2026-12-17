@@ -157,6 +157,8 @@ admin:
   existingSecretKey: "password"
 
 image:
+  # Set true when repository already includes the registry hostname.
+  repositoryIncludesRegistry: false
   # You should not rely on Docker up for you production environment. You should ALWAYS use an implicit tag
   registry: docker.io
   repository: stardog/stardog
