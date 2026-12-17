@@ -355,3 +355,36 @@ tests:
     asserts:
       - failedTemplate:
           errorMessage: "Secret NAMESPACE/missing-user not found. Please create it or choose an existing secret."
+
+  - it: uses the configured registry and repository for the database backup
+    set:
+      image.registry: registry.example.com
+      image.repository: team/stardog
+      image.tag: "12.2.4"
+      tls.sparql.enabled: true
+      tls.sparql.required: true
+      tls.sparql.secretName: server-tls
+    asserts:
+      - equal:
+          path: spec.jobTemplate.spec.template.spec.containers[0].image
+          value: registry.example.com/team/stardog:12.2.4
+      - equal:
+          path: spec.jobTemplate.spec.template.spec.initContainers[0].image
+          value: registry.example.com/team/stardog:12.2.4
+
+  - it: uses a fully qualified repository for the database backup
+    set:
+      image.registry: ignored.example.com
+      image.repository: registry.example.com/team/stardog
+      image.repositoryIncludesRegistry: true
+      image.tag: "12.2.4"
+      tls.sparql.enabled: true
+      tls.sparql.required: true
+      tls.sparql.secretName: server-tls
+    asserts:
+      - equal:
+          path: spec.jobTemplate.spec.template.spec.containers[0].image
+          value: registry.example.com/team/stardog:12.2.4
+      - equal:
+          path: spec.jobTemplate.spec.template.spec.initContainers[0].image
+          value: registry.example.com/team/stardog:12.2.4

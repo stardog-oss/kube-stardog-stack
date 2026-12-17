@@ -29,7 +29,7 @@ spec:
       containers:
       - name: post-install-job
         imagePullPolicy: {{ .Values.image.pullPolicy }}
-        image: {{ .Values.image.registry }}/{{ .Values.image.repository }}:{{ .Values.image.tag }}
+        image: {{ include "stardog.image" . | quote }}
         securityContext: 
 {{- toYaml .Values.containerSecurityContext | nindent 10 }}
         volumeMounts:

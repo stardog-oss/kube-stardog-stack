@@ -249,6 +249,14 @@ The primary's credentials never reach the ConfigMap, the data volume or the pod 
 
 Stardog and its hooks run under the same service account determined by `serviceAccount.create` and `serviceAccount.name`. Populate `environmentVariables` when you need to inject extra JVM flags or platform-specific settings—the chart renders them verbatim into the container spec while still managing the base PATH and Stardog variables on your behalf.
 
+### Fully qualified image repository
+
+By default, the Stardog image uses `image.registry`, `image.repository`, and `image.tag`. If `image.repository` already includes the registry hostname, set `image.repositoryIncludesRegistry` to `true`; the chart then ignores `image.registry`.
+
+For example, a repository of `registry.example.com/team/stardog` and a tag of `12.2.4` render `registry.example.com/team/stardog:12.2.4`.
+
+The default is `false`, preserving the existing image format. The setting applies to Stardog, restore, post-install, and backup containers.
+
 ### Version-scoped upgrade approval
 
 For storage upgrades that require `upgrade.automatic=true`, do not set that property directly in `stardogProperties`. Instead, set `upgrade.approval.targetVersion` to the exact `image.tag` you are deploying.
