@@ -315,3 +315,15 @@ tests:
       - matchRegex:
           path: data["jwt.yaml"]
           pattern: 'https://default\.example\.com:\n    audience:[^\n]*\n    autoCreateUsers: true'
+
+  - it: enables audit logging without setting the legacy audit type
+    documentSelector:
+      path: metadata.name
+      value: stardog-RELEASE-NAME-properties
+    asserts:
+      - matchRegex:
+          path: data["stardog.properties"]
+          pattern: '(?m)^logging\.audit\.enabled=true$'
+      - notMatchRegex:
+          path: data["stardog.properties"]
+          pattern: '(?m)^logging\.audit\.type[ \t]*='
